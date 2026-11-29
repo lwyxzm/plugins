@@ -29,5 +29,11 @@ jobs:
       - name: Test Antigravity 1x-quota guards and Orca overlay
         run: node scripts/test-pstack-agy-quota-and-orca.mjs
 
+      - name: Check pstack docs
+        run: node scripts/check-pstack-docs.mjs
+
+      - name: Test upstream sync and Antigravity skill-link lifecycle
+        run: node scripts/sync-upstream.mjs --self-test
+
       - name: Test pstack skill scripts
         run: node --disable-warning=ExperimentalWarning --test pstack/skills/*/scripts/test/*.test.ts
