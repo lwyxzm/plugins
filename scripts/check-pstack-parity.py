@@ -110,10 +110,57 @@ def check_reviewed_inputs():
             if name not in inputs or hashlib.sha256(inputs[name]).hexdigest() != REVIEWED.get(name)]
 
 
+AGY_CUSTOM_FM = re.compile(
+    r'(?:^|[{,])[ \t]*["\']?(?:subagent|mainAgent|commandExecutionPolicy)["\']?[ \t]*:',
+    re.M,
+)
+
+
+def check_antigravity_and_orca(root=ROOT):
+    errors = []
+    antigravity = root / "harness/pstack/antigravity"
+    for path in sorted(antigravity.rglob("agents")):
+        errors.append(f"antigravity: forbidden agents path {path.relative_to(antigravity)}")
+    for rel in sorted(inventory(antigravity)):
+        if rel.suffix != ".md":
+            continue
+        text = (antigravity / rel).read_text(encoding="utf-8")
+        fm = re.match(r"^\ufeff?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)", text)
+        if fm and AGY_CUSTOM_FM.search(fm[1]):
+            errors.append(f"antigravity: forbidden custom-agent frontmatter in {rel}")
+    for brief in ("docs/harness/briefs/poteto-agent.md", "docs/harness/briefs/comment-sicko.md"):
+        brief_path = antigravity / brief
+        if not brief_path.is_file():
+            errors.append(f"antigravity: missing prompt-loaded brief {brief}")
+        elif re.match(r"^\ufeff?---[ \t]*\r?\n", brief_path.read_text(encoding="utf-8")):
+            errors.append(f"antigravity: prompt-loaded brief must not contain YAML frontmatter: {brief}")
+
+    source_orca = root / "pstack/docs/harness/orca.md"
+    if not source_orca.is_file():
+        return errors + ["missing pstack/docs/harness/orca.md"]
+    expected_orca = source_orca.read_bytes()
+    for host, adapter_rel in (
+        ("antigravity", "docs/harness/antigravity.md"),
+        ("claude-code", "docs/harness/claude-code.md"),
+        ("codex", "docs/harness/codex.md"),
+    ):
+        shipped = root / "harness/pstack" / host
+        shipped_orca = shipped / "docs/harness/orca.md"
+        if not shipped_orca.is_file():
+            errors.append(f"{host}: missing docs/harness/orca.md")
+        elif shipped_orca.read_bytes() != expected_orca:
+            errors.append(f"{host}: docs/harness/orca.md drifted from pstack/docs/harness/orca.md")
+        adapter = shipped / adapter_rel
+        if not adapter.is_file() or "./orca.md" not in adapter.read_text(encoding="utf-8"):
+            errors.append(f"{host}: {adapter_rel} does not link ./orca.md")
+    return errors
+
+
 if __name__ == "__main__":
     problems = check_reviewed_inputs()
     for host in HOSTS:
         problems.extend(check_host(host))
+    problems.extend(check_antigravity_and_orca())
     if problems:
         sys.exit("\n".join(problems))
-    print("Codex and Antigravity skill parity and reviewed agent/role inputs verified.")
+    print("Codex and Antigravity skill parity, reviewed inputs, Antigravity 1x-quota guards, and Orca overlay verified.")
