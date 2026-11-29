@@ -67,7 +67,12 @@ Claude Code has no Cursor Automations, Bugbot, Cursor cloud agents, or built-in 
 | Cursor cloud agents | `environment: "cloud"` maps to a worktree, as in Subagent fields. Skip a step that needs the cloud agent itself, such as its dashboard status or its own machine. |
 | A built-in PR tool | Use the forge command that the step gives, such as `gh pr create`. That is not a skip, so write no line. |
 
+## Orca
+
+In an Orca-managed session (`ORCA_CLI_COMMAND`, `ORCA_AGENT_SESSION_ID`, `ORCA_TERMINAL_HANDLE`, or an Orca worker preamble), read [the Orca overlay](./orca.md) once per session (taking precedence over T3 Code and standalone Claude Code): share `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` across Antigravity, Claude Code, and Codex for `/setup-pstack` and pstack skills, keep `Agent` (`pstack:poteto-agent`, `pstack:comment-sicko`) for same-vendor local work without separate worktrees, and dispatch `orca orchestration worker-start` for cross-vendor seats, second opinions, and `new-child` worktree fan-outs.
+When absent, ignore `orca.md` and treat any `orca:*` spec like a non-Claude slug.
+
 ## T3 Code
 
-When `orchestrator_capabilities` and `delegate_task` are present, read [the T3 Code overlay](./t3-code.md) once per session: share `~/.config/pstack/t3-models.md` (taking precedence over `~/.claude/rules/pstack-models.md`) across all T3 Code agents for `/setup-pstack` and pstack skills, keep `Agent` for same-provider Claude work without extra options or separate worktrees, and use `delegate_task` for cross-provider seats, explicit options, and `isolation: "worktree"` fan-outs.
-When absent (standalone Claude Code), ignore `t3-code.md` and follow this file as written (treating any `t3:*` spec like a non-Claude slug).
+Outside Orca, when `orchestrator_capabilities` and `delegate_task` are present, read [the T3 Code overlay](./t3-code.md) once per session: share `~/.config/pstack/t3-models.md` (taking precedence over `~/.claude/rules/pstack-models.md`) across all T3 Code agents for `/setup-pstack` and pstack skills, keep `Agent` for same-provider Claude work without extra options or separate worktrees, and use `delegate_task` for cross-provider seats, explicit options, and `isolation: "worktree"` fan-outs.
+When neither Orca nor T3 Code is active (standalone Claude Code), ignore both overlays and follow this file as written (treating any `orca:*` or `t3:*` spec like a non-Claude slug).

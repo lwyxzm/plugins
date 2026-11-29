@@ -1,6 +1,6 @@
 # T3 Code Cross-Provider Overlay
 
-Apply this overlay on top of the host adapter ONLY when T3 Code tools (`orchestrator_capabilities`, `delegate_task`) are present. When absent (standalone Claude Code, `agy`, or Codex), skip this file completely and follow the host adapter as written.
+Apply this overlay on top of the host adapter ONLY when T3 Code tools (`orchestrator_capabilities`, `delegate_task`) are present outside Orca. In an Orca-managed session (`ORCA_CLI_COMMAND`, `ORCA_AGENT_SESSION_ID`, `ORCA_TERMINAL_HANDLE`, or an Orca worker preamble), [the Orca overlay](./orca.md) takes precedence unless the user explicitly names T3 Code. When neither is present (standalone Claude Code, `agy`, or Codex), skip this file completely and follow the host adapter as written.
 
 ## 1. Native Subagent vs `delegate_task`
 - Keep the host native subagent (`Agent`, `invoke_subagent` / `run_workflow`, `spawn_agent`) for same-provider work needing no extra options and no separate worktree.

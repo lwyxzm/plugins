@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -56,10 +57,79 @@ export const LINK_RE = /\]\(([^)\s]+)\)/g;
 
 const AGY_ADAPTER = "docs/harness/antigravity.md";
 const AGY_RUNNER = "docs/harness/run-external-agent.mjs";
+export const ORCA_OVERLAY = "docs/harness/orca.md";
 const T3_OVERLAY = "docs/harness/t3-code.md";
 const T3_SKILL_SYNC = "docs/harness/sync-t3-skills.py";
 const T3_SKILL_MAP_DOC = "docs/harness/t3-skill-map.md";
+export const AGY_BRIEFS = new Map([
+  ["agents/poteto-agent.md", "docs/harness/briefs/poteto-agent.md"],
+  ["agents/comment-sicko.md", "docs/harness/briefs/comment-sicko.md"],
+]);
+const AGY_BUILTIN_SUBAGENTS = new Set(["self", "research", "browser"]);
+const AGY_CUSTOM_FM_RE = /(?:^|[{,])[ \t]*["']?(?:subagent|mainAgent|commandExecutionPolicy)["']?[ \t]*:/m;
+const AGY_TYPE_ASSIGN_RE = /\b(?:TypeName|type_name)["'`]?\s*[:=]\s*("[^"\r\n]*"|'[^'\r\n]*'|`[^`\r\n]*`|[^\s,|})`]+)/g;
+const AGY_PROHIBITION_RE =
+  /\b(?:never|forbid(?:s|den)?|must not|do not|don't|prohibit(?:s|ed)?)\b[^.\n;]*\bdefine_subagent\b/i;
 const GUIDE = "docs/guide";
+
+export function checkAntigravityFrontmatter(path, content) {
+  const frontmatter = content.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)?.[1];
+  if (frontmatter && AGY_CUSTOM_FM_RE.test(frontmatter)) {
+    return `${path}: Antigravity custom-agent frontmatter (subagent/mainAgent/commandExecutionPolicy)`;
+  }
+  return null;
+}
+
+export function antigravityQuotaProblems(files) {
+  const problems = [];
+  for (const [path, { bytes }] of files) {
+    if (path.split("/").includes("agents")) {
+      problems.push(`${path}: Antigravity tree must not contain an agents/ directory or path segment (4x custom-agent quota)`);
+    }
+    if (!path.endsWith(".md")) continue;
+    const text = bytes.toString("utf8");
+    const fmError = checkAntigravityFrontmatter(path, text);
+    if (fmError) problems.push(fmError);
+
+    for (const [, rawValue] of text.matchAll(AGY_TYPE_ASSIGN_RE)) {
+      const value = rawValue.replace(/^(["'`])(.*)\1$/, "$2");
+      if (!AGY_BUILTIN_SUBAGENTS.has(value)) {
+        problems.push(`${path}: non-built-in Antigravity subagent type ${JSON.stringify(value)}`);
+      }
+    }
+
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!/\bdefine_subagent\b/.test(line)) continue;
+      if (!AGY_PROHIBITION_RE.test(line)) {
+        problems.push(`${path}:${i + 1}: mentions define_subagent outside an explicit prohibition`);
+      }
+    }
+  }
+
+  for (const briefPath of AGY_BRIEFS.values()) {
+    const entry = files.get(briefPath);
+    if (!entry) {
+      problems.push(`${briefPath}: missing prompt-loaded brief`);
+    } else if (/^\uFEFF?---[ \t]*\r?\n/.test(entry.bytes.toString("utf8"))) {
+      problems.push(`${briefPath}: prompt-loaded brief must not contain YAML frontmatter`);
+    }
+  }
+
+  if (!files.has(ORCA_OVERLAY)) {
+    problems.push(`${ORCA_OVERLAY}: missing Orca overlay`);
+  }
+
+  const adapter = files.get(AGY_ADAPTER)?.bytes.toString("utf8") ?? "";
+  for (const required of ["--agent", ".agents/agents/*", "agents/", "define_subagent", "./orca.md"]) {
+    if (!adapter.includes(required)) {
+      problems.push(`${AGY_ADAPTER}: missing required 1x-quota guard or Orca link (${required})`);
+    }
+  }
+
+  return problems;
+}
 
 export function walk(dir) {
   return readdirSync(dir).flatMap((name) => {
@@ -230,45 +300,45 @@ function buildManifest(pstackDir) {
   };
 }
 
-function buildPotetoAgent() {
-  return `---
-name: poteto-agent
-description: Delegate subagent for code-writing and helper tasks spawned during a \`/poteto-mode\` run. Use for delegates, not as the runner for \`/poteto-mode\` itself. Spawn a fresh \`poteto-agent\` for each new task, and resume one only in the strict cases that poteto-mode's Subagents section names. Reads the \`poteto-mode\` skill's \`SKILL.md\` in full before any work, including its inline Principles index.
-subagent: true
-commandExecutionPolicy: auto
----
+function buildPotetoAgentBrief() {
+  return `# Poteto subagent
 
-# Poteto subagent
+This is a plain prompt brief for a built-in \`TypeName: "self"\` subagent or an Orca worker, not a custom agent definition. Never register it as a custom agent (Antigravity 1.5.17+ charges 4x quota for custom agents); see [the Antigravity adapter](../antigravity.md#standard-quota-no-custom-agents).
 
-You are operating as poteto-mode's full agent style. The chat that receives \`/poteto-mode\` owns the playbook, the todo list, and every \`invoke_subagent\` / \`run_workflow\` dispatch. You are one of its delegates.
+You are operating as poteto-mode's full agent style. The chat that receives \`/poteto-mode\` owns the playbook, the todo list, and every \`invoke_subagent\` / \`run_workflow\` / Orca worker dispatch. You are one of its delegates.
 
 Before doing any work:
-1. Read [the Antigravity adapter](../docs/harness/antigravity.md) (or \`~/.gemini/config/plugins/pstack/docs/harness/antigravity.md\`) once per session.
+1. Read [the Antigravity adapter](../antigravity.md) (or \`~/.gemini/config/plugins/pstack/docs/harness/antigravity.md\`) once per session. In an Orca-managed session, also read [the Orca overlay](../orca.md).
 2. Read the \`poteto-mode\` skill's \`SKILL.md\` in full, including its inline Principles index. Use the absolute path your parent gave you; with no path, check \`~/.gemini/config/plugins/pstack/skills/poteto-mode/SKILL.md\` or search \`~/.gemini/config/plugins/\` for a file whose path ends in \`skills/poteto-mode/SKILL.md\` (if multiple match, pick the highest \`version\` in \`plugin.json\`). If none exists, stop and tell your parent.
 3. Navigate to a leaf \`principle-*\` skill whenever you apply that principle.
 `;
 }
 
-function buildCommentSicko(pstackDir) {
+function buildCommentSickoBrief(pstackDir) {
   const src = readFileSync(join(pstackDir, "agents", "comment-sicko.md"), "utf8");
   const parsed = parseFrontmatter(src);
   if (!parsed) {
     throw new Error("agents/comment-sicko.md is missing valid YAML frontmatter");
   }
-  const desc = parsed.fields.find((f) => f.key === "description")?.value ?? "";
-  return `---\nname: comment-sicko\ndescription: ${JSON.stringify(desc)}\nsubagent: true\ncommandExecutionPolicy: auto\n---\n${parsed.body}`;
+  const note =
+    'This is a plain prompt brief for a built-in `TypeName: "self"` subagent with `Workspace: "inherit"`, not a custom agent definition. ' +
+    "It edits files to delete bad comments and `/no-comments` reviews its diff, so never run it as read-only `research` and never register it as a custom agent; " +
+    "see [the Antigravity adapter](../antigravity.md#standard-quota-no-custom-agents).";
+  return parsed.body.replace(/^\n+/, "").replace(/^(# .*)\n+/, `$1\n\n${note}\n\n`);
 }
 
 function buildDefaultRules() {
   return `# pstack model configuration (Antigravity)
-# In T3 Code, \`/setup-pstack\` manages the shared \`~/.config/pstack/t3-models.md\` across Claude Code, Antigravity, and Codex (overriding this file).
-# One line per role. Omitted roles follow upstream skill defaults (routed via ./t3-code.md in T3 Code, or \`inherit\` in standalone Antigravity).
+# 1x standard quota: always run the default Antigravity primary agent and built-in \`self\` / \`research\` subagents with briefs in \`docs/harness/briefs/\` (never custom agents or \`define_subagent\`).
+# Overlay precedence: Orca (\`docs/harness/orca.md\`, shared \`~/.config/pstack/orca-models.md\`) > T3 Code (\`docs/harness/t3-code.md\`, shared \`~/.config/pstack/t3-models.md\`) > this file.
+# One line per role. Omitted roles follow upstream skill defaults (routed via ./orca.md in Orca, ./t3-code.md in T3 Code, or \`inherit\` in standalone Antigravity).
 # Built-in subagents (\`invoke_subagent\` / \`run_workflow\`) only accept: \`inherit\`, \`pro\`, \`flash\`, \`flash_lite\`.
 # Customize any role or panel seat individually using:
 #   - \`inherit\` / \`inherit-parent\` / \`auto\` (parent model)
-#   - Canonical pstack slugs (from upstream skill defaults, routed via \`delegate_task\` in T3 Code)
+#   - Canonical pstack slugs (routed via \`orca orchestration worker-start\` in Orca or \`delegate_task\` in T3 Code)
+#   - \`orca:<agent>[/<model>[:<effort>]]\` (explicit Orca worker target, e.g. \`orca:codex/gpt-6.2-sol:high\`)
 #   - \`t3:<providerInstanceId>/<model>[:<effort>[:fast]]\` (explicit T3 Code target)
-#   - \`cli:codex[:<model>]\` or \`cli:claude[:<model>[:<effort>]]\` (standalone CLI runner)
+#   - \`cli:codex[:<model>]\` or \`cli:claude[:<model>[:<effort>]]\` (standalone CLI runner; mapped to Orca workers inside Orca)
 #   - \`swarm:<agy-model-slug>\` (Antigravity \`swarm\` tool)
 #
 # defaults: 3
@@ -315,6 +385,8 @@ export function buildAntigravityFiles({
       const outPath = `skills/${finalSkillName}/${relInsideSkill}`;
       if (relInsideSkill === "SKILL.md") {
         const raw = readFileSync(absPath, "utf8");
+        const fmError = checkAntigravityFrontmatter(outPath, raw);
+        if (fmError) throw new Error(`harness/pstack/antigravity/${fmError}`);
         const transformed = transformSkillMarkdown(raw, skill, finalSkillName, wrap);
         files.set(outPath, { bytes: Buffer.from(transformed, "utf8"), executable: false });
       } else {
@@ -328,6 +400,7 @@ export function buildAntigravityFiles({
   }
 
   files.set(AGY_ADAPTER, file(adapterPath));
+  files.set(ORCA_OVERLAY, file(join(pstack, ORCA_OVERLAY)));
   files.set(T3_OVERLAY, file(join(pstack, T3_OVERLAY)));
   files.set(T3_SKILL_MAP_DOC, file(join(pstack, T3_SKILL_MAP_DOC)));
   files.set(T3_SKILL_SYNC, { bytes: readFileSync(join(pstack, T3_SKILL_SYNC)), executable: true });
@@ -339,12 +412,12 @@ export function buildAntigravityFiles({
     bytes: Buffer.from(`${JSON.stringify(buildManifest(pstack), null, 2)}\n`, "utf8"),
     executable: false,
   });
-  files.set("agents/poteto-agent.md", {
-    bytes: Buffer.from(buildPotetoAgent(), "utf8"),
+  files.set(AGY_BRIEFS.get("agents/poteto-agent.md"), {
+    bytes: Buffer.from(buildPotetoAgentBrief(), "utf8"),
     executable: false,
   });
-  files.set("agents/comment-sicko.md", {
-    bytes: Buffer.from(buildCommentSicko(pstack), "utf8"),
+  files.set(AGY_BRIEFS.get("agents/comment-sicko.md"), {
+    bytes: Buffer.from(buildCommentSickoBrief(pstack), "utf8"),
     executable: false,
   });
   files.set("rules/AGENTS.md", {
@@ -355,11 +428,17 @@ export function buildAntigravityFiles({
   for (const [path, entry] of files) {
     if (!path.endsWith(".md")) continue;
     let text = entry.bytes.toString("utf8");
-    if (path !== AGY_ADAPTER && path !== "rules/AGENTS.md") {
+    if (path !== AGY_ADAPTER && path !== ORCA_OVERLAY && path !== "rules/AGENTS.md") {
       text = rewriteSwarmRefs(text);
     }
     text = text.replace(LINK_RE, (link, href) => {
       const target = resolvePstackPath(path, href, pstack);
+      const brief = AGY_BRIEFS.get(target);
+      if (brief) {
+        const rel = posix.relative(posix.dirname(path), brief);
+        const localHref = rel.startsWith("..") ? rel : `./${rel}`;
+        return `](${localHref}${href.slice(href.search(/[#?]|$/))})`;
+      }
       if (!target || target.split("/")[0] === ".." || hasEntry(files, target)) return link;
       const srcTarget = target.replace(/^skills\/pstack-swarm(?=\/|$)/, "skills/swarm");
       const kind = statSync(join(pstack, srcTarget)).isDirectory() ? "tree" : "blob";
@@ -372,14 +451,17 @@ export function buildAntigravityFiles({
   for (const [path, entry] of files) {
     if (!path.endsWith(".md")) continue;
     for (const [, href] of entry.bytes.toString("utf8").matchAll(LINK_RE)) {
-      const target = resolvePstackPath(path, href, pstack);
-      if (target && !hasEntry(files, target)) {
+      const local = href.split(/[#?]/, 1)[0];
+      if (!local || /^[a-z][a-z0-9+.-]*:/i.test(local) || local.startsWith("/")) continue;
+      const target = posix.join(posix.dirname(path), local).replace(/\/$/, "");
+      if (!hasEntry(files, target)) {
         dangling.push(`harness/pstack/antigravity/${path} links to ${href}, which is not in the tree`);
       }
     }
   }
-  if (dangling.length > 0) {
-    throw new Error(dangling.join("\n"));
+  const problems = [...dangling, ...antigravityQuotaProblems(files).map((p) => `harness/pstack/antigravity/${p}`)];
+  if (problems.length > 0) {
+    throw new Error(problems.join("\n"));
   }
 
   return files;
@@ -516,6 +598,6 @@ function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main();
 }

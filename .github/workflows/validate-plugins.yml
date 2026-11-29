@@ -26,6 +26,9 @@ jobs:
       - name: Verify shared skill parity and reviewed agent mappings
         run: python3 scripts/check-pstack-parity.py
 
+      - name: Test Antigravity 1x-quota guards and Orca overlay
+        run: node scripts/test-pstack-agy-quota-and-orca.mjs
+
       - name: Test T3 Antigravity skill map sync CLI
         run: python3 scripts/test-sync-t3-skills.py
 

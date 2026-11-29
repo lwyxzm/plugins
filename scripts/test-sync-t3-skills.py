@@ -41,7 +41,7 @@ def simulate_startup(link: Path, target: Path):
 
 
 def main():
-    stage = Path(tempfile.mkdtemp(prefix="test-sync-t3-skills-"))
+    stage = Path(tempfile.mkdtemp(prefix="test-sync-t3-skills-")).resolve()
     try:
         source = stage / "source-skills"
         source.mkdir()
