@@ -2,7 +2,7 @@
 
 pstack skills use Cursor names. In Antigravity (`agy`), read this file once per session, then map each Cursor name in a skill with the tables below. `<pstack>` means the folder holding `skills/` and `docs/` (two levels up from any skill's `SKILL.md`, e.g. `~/.gemini/config/plugins/pstack` or the `skills.json` target's parent). If a Cursor field has no row, drop it and say so. Never pass a field, model slug, or schema value that an Antigravity tool rejects.
 
-In an Orca-managed session (`ORCA_CLI_COMMAND`, `ORCA_AGENT_SESSION_ID`, `ORCA_TERMINAL_HANDLE`, or an Orca worker preamble), also read [the Orca overlay](./orca.md) once per session: it takes precedence over T3 Code and standalone routing for cross-vendor panels, isolated worktree fan-outs, and `/setup-pstack`. Outside Orca, use [the T3 Code overlay](./t3-code.md) when both `orchestrator_capabilities` and `delegate_task` are present. Antigravity's 1x standard quota rules below apply in every environment.
+In an Orca-managed session (`ORCA_CLI_COMMAND`, `ORCA_AGENT_SESSION_ID`, `ORCA_TERMINAL_HANDLE`, or an Orca worker preamble), also read [the Orca overlay](./orca.md) once per session: it takes precedence over standalone routing for cross-vendor panels, isolated worktree fan-outs, and `/setup-pstack`. Antigravity's 1x standard quota rules below apply in every environment.
 
 ## Standard quota (no custom agents)
 
@@ -55,13 +55,7 @@ Antigravity Orchestrator models run in two phases per request: a read-only **Pla
 
 ### In Orca (Preferred When Available)
 
-In an Orca-managed session, read [the Orca overlay](./orca.md) once per session. Cross-vendor seats, second opinions, and isolated worktree fan-outs run via `orca orchestration worker-start` (and `cli:codex` / `cli:claude` specs map to Orca workers instead of `run-external-agent.mjs`), while same-vendor local delegates stay on 1x built-in `self` / `research` subagents.
-
-### In T3 Code (When Available Without Orca)
-
-When `orchestrator_capabilities` and `delegate_task` are present outside Orca, read [the T3 Code overlay](./t3-code.md) once per session and use `delegate_task` for cross-provider panel seats, `isolation: "worktree"` fan-outs, and canonical or `t3:` model specs. Standalone Antigravity uses the rules below.
-
-When T3 Code's Antigravity `customization_budget` evicts `t3-code` or `agy-fast` MCP tools, use [the T3 Code skill map](./t3-skill-map.md) (`<pstack>/docs/harness/sync-t3-skills.py`) to consolidate skills per T3 profile with zero changes to standalone `agy` CLI.
+In an Orca-managed session, read [the Orca overlay](./orca.md) once per session. Cross-vendor seats, second opinions, and isolated worktree fan-outs run via `orca orchestration worker-start` (and `cli:codex` / `cli:claude` specs map to Orca workers instead of `run-external-agent.mjs`), while same-vendor local delegates stay on 1x built-in `self` / `research` subagents. Standalone Antigravity uses the rules below.
 
 ### 1. Default Mode: Same-Vendor Fast Concurrency
 
@@ -71,7 +65,7 @@ By default, pstack in Antigravity runs **fast same-vendor concurrency** using na
 | --- | --- |
 | `claude-` slugs (`claude-opus-5-5-xhigh-fast`, `claude-fable-5-2-high`, etc.), `grok-`, `gpt-`, `gemini-*` | Map to `Model: "inherit"` by default (or `"pro"` / `"flash"` / `"flash_lite"` when configured in `<pstack>/rules/AGENTS.md`). Never pass raw model slugs to `invoke_subagent` or `run_workflow` — their schema only accepts `"inherit"`, `"pro"`, `"flash"`, and `"flash_lite"`. |
 | `auto` or `inherit-parent` | `Model: "inherit"`. |
-| `pstack-models.mdc` (`~/.cursor/rules/pstack-models.mdc`) | Precedence: in Orca read `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` first (per `./orca.md`); else in T3 Code read `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/t3-models.md` first (per `./t3-code.md`); otherwise read `<pstack>/rules/AGENTS.md`. Antigravity loads plugin `rules/AGENTS.md` automatically while `pstack` is enabled. If a role is missing, keep the skill's upstream default (routed via `./orca.md` in Orca, `./t3-code.md` in T3 Code, or mapped to `Model: "inherit"` in standalone Antigravity). |
+| `pstack-models.mdc` (`~/.cursor/rules/pstack-models.mdc`) | Precedence: in Orca read `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` first (per `./orca.md`); otherwise read `<pstack>/rules/AGENTS.md`. Antigravity loads plugin `rules/AGENTS.md` automatically while `pstack` is enabled. If a role is missing, keep the skill's upstream default (routed via `./orca.md` in Orca, or mapped to `Model: "inherit"` in standalone Antigravity). |
 | `/arena` Phase C cross-judge under `inherit` | When `arena cross-judge pool` resolves only to `inherit` (same vendor as the parent), skip Phase C cross-judge per `arena` vendor rules and note why, unless the user requests a cross-vendor judge or configures one below. |
 
 ### 2. Optional Cross-Vendor Mode (`claude`, `codex`, and built-in `swarm`)
@@ -111,14 +105,13 @@ Use the bundled runner `<pstack>/docs/harness/run-external-agent.mjs` via `run_c
 When `/setup-pstack` runs in Antigravity:
 
 - In Orca, follow [the Orca overlay](./orca.md#4-models--setup-pstack-in-orca) instead (reads and writes shared `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` across Antigravity, Claude Code, and Codex).
-- In T3 Code (outside Orca), follow [the T3 Code overlay](./t3-code.md) instead (reads and writes shared `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/t3-models.md` across Claude Code, Antigravity, and Codex).
 - In standalone Antigravity, follow the steps below:
 
 1. **Detect**:
    - Native tiers for `invoke_subagent` / `run_workflow`: `inherit`, `pro`, `flash`, `flash_lite`.
    - External CLIs: run `node <pstack>/docs/harness/run-external-agent.mjs --probe`.
    - Built-in `swarm` models (optional): call `swarm(action="models", all=true)`.
-2. **Default policy**: Keep routine single-agent roles at `inherit` (fast same-vendor concurrency) and omit panel role lines so panels follow upstream skill defaults automatically. Add or edit any individual role or seat line when the user wants overrides (`inherit`, canonical slugs, `orca:...`, `t3:...`, `cli:...`, `swarm:...`).
+2. **Default policy**: Keep routine single-agent roles at `inherit` (fast same-vendor concurrency) and omit panel role lines so panels follow upstream skill defaults automatically. Add or edit any individual role or seat line when the user wants overrides (`inherit`, canonical slugs, `orca:...`, `cli:...`, `swarm:...`).
 3. **Write**: Overwrite `<pstack>/rules/AGENTS.md` as plain Markdown (no frontmatter, under 24,000 bytes), keeping `# user-configured: true`, `# defaults: 3`, `# budget: ...`, and the role lines so re-installing pstack preserves user preferences. Never put pstack role lines in project `CLAUDE.md`, `AGENTS.md`, or `GEMINI.md`.
 
 ## Paths

@@ -7,7 +7,6 @@ Apply this overlay on top of the host adapter (`antigravity.md`, `claude-code.md
 1. **Orca worker preamble** (when you are a dispatched worker), then repository and user rules.
 2. **This Orca overlay** (`./orca.md`), for cross-vendor seats, isolated worktrees, supervised workers, and `/setup-pstack`.
 3. **Host adapter** (`./antigravity.md`, `./claude-code.md`, or `./codex.md`), for everything inside the host process (tool names, built-in subagents, paths, and Antigravity's 1x quota rules).
-4. **[T3 Code overlay](./t3-code.md)** only outside Orca when `orchestrator_capabilities` and `delegate_task` are present. If both Orca and T3 Code are present, Orca wins unless the user explicitly names T3 Code (an Orca coordinator cannot supervise `delegate_task` children).
 
 Resolve the executable with Orca's discovery rules: use `$ORCA_CLI_COMMAND` when set, else `orca-dev` inside an Orca dev checkout (`ORCA_DEV_REPO_ROOT` set), else `orca-ide` on Linux outside an Orca terminal, else `orca`. Below, `ORCA` stands for that resolved executable; quote its path if it contains spaces. Read `ORCA skills get orchestration` once per session before dispatching (and `ORCA skills get orca-cli` for workspace/terminal operations or one-way handoffs). When this overlay disagrees with the live version-matched `orchestration` guide, the live guide wins.
 
@@ -62,7 +61,7 @@ Read every receipt and follow `next` or printed recovery steps. If a receipt is 
 
 ## 4. Models & `/setup-pstack` in Orca
 
-- **Shared config file:** Inside Orca, Antigravity, Claude Code, and Codex share `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` as the single source of truth for role and panel-seat overrides. Its lines take precedence over `t3-models.md` and standalone host rule files. For any omitted role, use the host adapter default for native delegation and the skill's default for cross-vendor panels. Keep `orca-models.md` separate from `t3-models.md` and standalone rule files.
+- **Shared config file:** Inside Orca, Antigravity, Claude Code, and Codex share `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` as the single source of truth for role and panel-seat overrides. Its lines take precedence over standalone host rule files. For any omitted role, use the host adapter default for native delegation and the skill's default for cross-vendor panels. Keep `orca-models.md` separate from standalone rule files.
 - **Spec mapping:**
 
 | Role value | Orca `worker-start` flags |
@@ -81,4 +80,4 @@ Read every receipt and follow `next` or printed recovery steps. If a receipt is 
 - **`/setup-pstack` in Orca:**
   1. Run `ORCA agent installed --environment local --json` (`result.agents[].id`). Pair installed agents with confirmed/entitled model IDs and efforts (`xhigh` or below) plus `inherit-parent`, `auto`, and `orca:<agent>`. Treat any unentitled or unavailable default (such as an unentitled model) as unresolved and ask the user.
   2. Load `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` if present; otherwise start from upstream `setup-pstack` Step 5 defaults (applying Step 2 retirement/migration rules) and Step 3 budget ladder (`large` / `medium` / `small` on `xhigh > high > medium > low`).
-  3. Confirm the role table, create `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/` if needed, and write `orca-models.md` as plain Markdown (no frontmatter, `# defaults: 3`, `# budget: ...`, one line per role). Do NOT overwrite standalone host rule files or `t3-models.md` during an Orca `/setup-pstack` run.
+  3. Confirm the role table, create `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/` if needed, and write `orca-models.md` as plain Markdown (no frontmatter, `# defaults: 3`, `# budget: ...`, one line per role). Do NOT overwrite standalone host rule files during an Orca `/setup-pstack` run.

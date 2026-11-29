@@ -131,7 +131,9 @@ for (const [host, adapterRel] of [
   assert.equal(shippedOrca, sourceOrca, `${host}: docs/harness/orca.md must match source byte-for-byte`);
   const adapterText = readFileSync(join(hostDir, adapterRel), "utf8");
   assert.ok(adapterText.includes("./orca.md"), `${host}: ${adapterRel} must link ./orca.md`);
-  assert.ok(existsSync(join(hostDir, "docs/harness/t3-code.md")), `${host}: must preserve docs/harness/t3-code.md`);
+  assert.equal(existsSync(join(hostDir, "docs/harness/t3-code.md")), false, `${host}: t3-code.md must be removed`);
+  assert.equal(existsSync(join(hostDir, "docs/harness/t3-skill-map.md")), false, `${host}: t3-skill-map.md must be removed`);
+  assert.equal(existsSync(join(hostDir, "docs/harness/sync-t3-skills.py")), false, `${host}: sync-t3-skills.py must be removed`);
 }
 
 for (const dir of [join(PSTACK, "agents"), join(OUT, "claude-code", "agents"), join(OUT, "codex", "agents")]) {

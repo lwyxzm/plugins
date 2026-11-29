@@ -20,7 +20,6 @@ import {
 // Outside pstack/ so Cursor, which copies the whole plugin folder, does not install this tree too.
 const CLAUDE_ADAPTER = "docs/harness/claude-code.md";
 const CODEX_ADAPTER = "docs/harness/codex.md";
-const T3_OVERLAY = "docs/harness/t3-code.md";
 const GUIDE = "docs/guide";
 const COMMAND = "node scripts/generate-pstack-harness-trees.mjs";
 const README = `# pstack harness tree
@@ -63,7 +62,7 @@ function packageFiles(adapter, extras = []) {
 }
 
 function renderClaude() {
-  const files = packageFiles(CLAUDE_ADAPTER, [ORCA_OVERLAY, T3_OVERLAY]);
+  const files = packageFiles(CLAUDE_ADAPTER, [ORCA_OVERLAY]);
   const line =
     `In Claude Code, read [the Claude Code adapter](../../${CLAUDE_ADAPTER}) once per session before you follow this skill. ` +
     "It maps the Cursor names in pstack skills to Claude Code.";
@@ -73,18 +72,13 @@ function renderClaude() {
     entry.bytes = Buffer.from(entry.bytes.toString("utf8").replace(/^(# .*)\n+/m, `$1\n\n${line}\n\n`));
   }
   const adapterEntry = files.get(CLAUDE_ADAPTER);
-  const overlaySections = `
+  const orcaSection = `
 ## Orca
 
-In an Orca-managed session (\`ORCA_CLI_COMMAND\`, \`ORCA_AGENT_SESSION_ID\`, \`ORCA_TERMINAL_HANDLE\`, or an Orca worker preamble), read [the Orca overlay](./orca.md) once per session (taking precedence over T3 Code and standalone Claude Code): share \`\${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md\` across Antigravity, Claude Code, and Codex for \`/setup-pstack\` and pstack skills, keep \`Agent\` (\`pstack:poteto-agent\`, \`pstack:comment-sicko\`) for same-vendor local work without separate worktrees, and dispatch \`orca orchestration worker-start\` for cross-vendor seats, second opinions, and \`new-child\` worktree fan-outs.
-When absent, ignore \`orca.md\` and treat any \`orca:*\` spec like a non-Claude slug.
-
-## T3 Code
-
-Outside Orca, when \`orchestrator_capabilities\` and \`delegate_task\` are present, read [the T3 Code overlay](./t3-code.md) once per session: share \`~/.config/pstack/t3-models.md\` (taking precedence over \`~/.claude/rules/pstack-models.md\`) across all T3 Code agents for \`/setup-pstack\` and pstack skills, keep \`Agent\` for same-provider Claude work without extra options or separate worktrees, and use \`delegate_task\` for cross-provider seats, explicit options, and \`isolation: "worktree"\` fan-outs.
-When neither Orca nor T3 Code is active (standalone Claude Code), ignore both overlays and follow this file as written (treating any \`orca:*\` or \`t3:*\` spec like a non-Claude slug).
+In an Orca-managed session (\`ORCA_CLI_COMMAND\`, \`ORCA_AGENT_SESSION_ID\`, \`ORCA_TERMINAL_HANDLE\`, or an Orca worker preamble), read [the Orca overlay](./orca.md) once per session: share \`\${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md\` across Antigravity, Claude Code, and Codex for \`/setup-pstack\` and pstack skills, keep \`Agent\` (\`pstack:poteto-agent\`, \`pstack:comment-sicko\`) for same-vendor local work without separate worktrees, and dispatch \`orca orchestration worker-start\` for cross-vendor seats, second opinions, and \`new-child\` worktree fan-outs.
+When absent (standalone Claude Code), ignore \`orca.md\` and follow this file as written (treating any \`orca:*\` spec like a non-Claude slug).
 `;
-  adapterEntry.bytes = Buffer.from(`${adapterEntry.bytes.toString("utf8").trimEnd()}\n${overlaySections}`);
+  adapterEntry.bytes = Buffer.from(`${adapterEntry.bytes.toString("utf8").trimEnd()}\n${orcaSection}`);
   for (const manifest of ["plugin.json", ".claude-plugin/plugin.json"]) {
     files.set(manifest, file(join(PSTACK, "plugin.json")));
   }
@@ -92,7 +86,7 @@ When neither Orca nor T3 Code is active (standalone Claude Code), ignore both ov
 }
 
 function renderCodex() {
-  const files = packageFiles(CODEX_ADAPTER, ["docs/harness/run-external-agent.mjs", ORCA_OVERLAY, T3_OVERLAY]);
+  const files = packageFiles(CODEX_ADAPTER, ["docs/harness/run-external-agent.mjs", ORCA_OVERLAY]);
   const line =
     `For Codex, read [the Codex adapter](../../${CODEX_ADAPTER}) before following this skill. ` +
     "Its host mappings also apply to linked playbooks.";

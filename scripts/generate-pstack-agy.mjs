@@ -58,9 +58,6 @@ export const LINK_RE = /\]\(([^)\s]+)\)/g;
 const AGY_ADAPTER = "docs/harness/antigravity.md";
 const AGY_RUNNER = "docs/harness/run-external-agent.mjs";
 export const ORCA_OVERLAY = "docs/harness/orca.md";
-const T3_OVERLAY = "docs/harness/t3-code.md";
-const T3_SKILL_SYNC = "docs/harness/sync-t3-skills.py";
-const T3_SKILL_MAP_DOC = "docs/harness/t3-skill-map.md";
 export const AGY_BRIEFS = new Map([
   ["agents/poteto-agent.md", "docs/harness/briefs/poteto-agent.md"],
   ["agents/comment-sicko.md", "docs/harness/briefs/comment-sicko.md"],
@@ -330,14 +327,13 @@ function buildCommentSickoBrief(pstackDir) {
 function buildDefaultRules() {
   return `# pstack model configuration (Antigravity)
 # 1x standard quota: always run the default Antigravity primary agent and built-in \`self\` / \`research\` subagents with briefs in \`docs/harness/briefs/\` (never custom agents or \`define_subagent\`).
-# Overlay precedence: Orca (\`docs/harness/orca.md\`, shared \`~/.config/pstack/orca-models.md\`) > T3 Code (\`docs/harness/t3-code.md\`, shared \`~/.config/pstack/t3-models.md\`) > this file.
-# One line per role. Omitted roles follow upstream skill defaults (routed via ./orca.md in Orca, ./t3-code.md in T3 Code, or \`inherit\` in standalone Antigravity).
+# In Orca-managed sessions, \`docs/harness/orca.md\` and \`\${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md\` take precedence over this file.
+# One line per role. Omitted roles follow upstream skill defaults (routed via ./orca.md in Orca, or \`inherit\` in standalone Antigravity).
 # Built-in subagents (\`invoke_subagent\` / \`run_workflow\`) only accept: \`inherit\`, \`pro\`, \`flash\`, \`flash_lite\`.
 # Customize any role or panel seat individually using:
 #   - \`inherit\` / \`inherit-parent\` / \`auto\` (parent model)
-#   - Canonical pstack slugs (routed via \`orca orchestration worker-start\` in Orca or \`delegate_task\` in T3 Code)
+#   - Canonical pstack slugs (routed via \`orca orchestration worker-start\` in Orca)
 #   - \`orca:<agent>[/<model>[:<effort>]]\` (explicit Orca worker target, e.g. \`orca:codex/gpt-6.2-sol:high\`)
-#   - \`t3:<providerInstanceId>/<model>[:<effort>[:fast]]\` (explicit T3 Code target)
 #   - \`cli:codex[:<model>]\` or \`cli:claude[:<model>[:<effort>]]\` (standalone CLI runner; mapped to Orca workers inside Orca)
 #   - \`swarm:<agy-model-slug>\` (Antigravity \`swarm\` tool)
 #
@@ -401,9 +397,6 @@ export function buildAntigravityFiles({
 
   files.set(AGY_ADAPTER, file(adapterPath));
   files.set(ORCA_OVERLAY, file(join(pstack, ORCA_OVERLAY)));
-  files.set(T3_OVERLAY, file(join(pstack, T3_OVERLAY)));
-  files.set(T3_SKILL_MAP_DOC, file(join(pstack, T3_SKILL_MAP_DOC)));
-  files.set(T3_SKILL_SYNC, { bytes: readFileSync(join(pstack, T3_SKILL_SYNC)), executable: true });
   files.set(AGY_RUNNER, { bytes: readFileSync(join(pstack, AGY_RUNNER)), executable: true });
   files.set("README.md", file(join(pstack, "README.md")));
   files.set("LICENSE", file(join(pstack, "LICENSE")));
