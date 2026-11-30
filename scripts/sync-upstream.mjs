@@ -16,6 +16,7 @@ function parseArgs(argv) {
     installDir: "",
     remote: "upstream",
     branch: "main",
+    target: "",
     selfTest: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -34,6 +35,8 @@ function parseArgs(argv) {
       opts.remote = argv[++i];
     } else if (arg === "--branch" && i + 1 < argv.length) {
       opts.branch = argv[++i];
+    } else if (arg === "--target" && i + 1 < argv.length) {
+      opts.target = argv[++i];
     } else {
       throw new Error(`Unknown or incomplete option: ${arg}`);
     }
@@ -103,8 +106,17 @@ function syncRepo(repoRoot, opts) {
     throw new Error(`Working tree in ${repoRoot} is not clean; commit or stash changes before syncing.\n${dirty}`);
   }
 
-  git(["fetch", opts.remote, opts.branch], repoRoot, { inherit: true });
-  const remoteRef = `${opts.remote}/${opts.branch}`;
+  let remoteRef;
+  if (opts.target) {
+    if (!/^[0-9a-f]{40}$/i.test(opts.target)) {
+      throw new Error(`--target must be a full 40-char commit SHA, got: ${opts.target}`);
+    }
+    git(["cat-file", "-e", `${opts.target}^{commit}`], repoRoot);
+    remoteRef = opts.target;
+  } else {
+    git(["fetch", opts.remote, opts.branch], repoRoot, { inherit: true });
+    remoteRef = `${opts.remote}/${opts.branch}`;
+  }
   const upstreamSha = gitOut(["rev-parse", "--short", remoteRef], repoRoot);
 
   if (opts.check) {
@@ -164,6 +176,10 @@ function syncRepo(repoRoot, opts) {
 function seedMinimalRepo(targetDir) {
   cpSync(join(ROOT, "pstack"), join(targetDir, "pstack"), { recursive: true });
   cpSync(join(ROOT, "cursor-team-kit", "skills"), join(targetDir, "cursor-team-kit", "skills"), { recursive: true });
+  cpSync(join(ROOT, "cursor-team-kit", "LICENSE"), join(targetDir, "cursor-team-kit", "LICENSE"));
+  if (existsSync(join(ROOT, "scripts", "orca-plugin"))) {
+    cpSync(join(ROOT, "scripts", "orca-plugin"), join(targetDir, "scripts", "orca-plugin"), { recursive: true });
+  }
   for (const name of ["generate-pstack-agy.mjs", "generate-pstack-harness-trees.mjs", "check-pstack-docs.mjs", "check-pstack-parity.py", "sync-upstream.mjs"]) {
     const dst = join(targetDir, "scripts", name);
     mkdirSync(dirname(dst), { recursive: true });

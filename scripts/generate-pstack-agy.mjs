@@ -22,6 +22,8 @@ import { fileURLToPath } from "node:url";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const PSTACK = join(ROOT, "pstack");
+export const TEAM_KIT = join(ROOT, "cursor-team-kit");
+export const BUNDLED_TEAM_KIT_SKILLS = ["deslop"];
 export const SKILLS = join(PSTACK, "skills");
 export const OUT = join(ROOT, "harness", "pstack");
 export const AGY_OUT = join(OUT, "antigravity");
@@ -279,7 +281,7 @@ function rewriteSwarmRefs(text) {
     .replace(/`swarm`/g, "`pstack-swarm`");
 }
 
-function buildManifest(pstackDir) {
+export function buildManifest(pstackDir) {
   const src = JSON.parse(readFileSync(join(pstackDir, "plugin.json"), "utf8"));
   return {
     name: src.name,
@@ -298,7 +300,7 @@ function buildManifest(pstackDir) {
   };
 }
 
-function buildPotetoAgentBrief() {
+export function buildPotetoAgentBrief() {
   return `# Poteto subagent
 
 This is a plain prompt brief for a built-in \`TypeName: "self"\` subagent or an Orca worker, not a custom agent definition. Never register it as a custom agent (Antigravity 1.5.17+ charges 4x quota for custom agents); see [the Antigravity adapter](../antigravity.md#standard-quota-no-custom-agents).
@@ -312,7 +314,7 @@ Before doing any work:
 `;
 }
 
-function buildCommentSickoBrief(pstackDir) {
+export function buildCommentSickoBrief(pstackDir) {
   const src = readFileSync(join(pstackDir, "agents", "comment-sicko.md"), "utf8");
   const parsed = parseFrontmatter(src);
   if (!parsed) {
@@ -325,7 +327,7 @@ function buildCommentSickoBrief(pstackDir) {
   return parsed.body.replace(/^\n+/, "").replace(/^(# .*)\n+/, `$1\n\n${note}\n\n`);
 }
 
-function buildDefaultRules() {
+export function buildDefaultRules() {
   return `# pstack model configuration (Antigravity)
 # 1x standard quota: always run the default Antigravity primary agent and built-in \`self\` / \`research\` subagents with briefs in \`docs/harness/briefs/\` (never custom agents or \`define_subagent\`).
 # In Orca-managed sessions, \`docs/harness/orca.md\` and \`\${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md\` take precedence over this file.
@@ -351,6 +353,7 @@ swarm workers: inherit
 
 export function buildAntigravityFiles({
   pstack = PSTACK,
+  teamKit = existsSync(join(pstack, "..", "cursor-team-kit")) ? join(pstack, "..", "cursor-team-kit") : TEAM_KIT,
   skills,
   classes,
   users,
@@ -392,6 +395,31 @@ export function buildAntigravityFiles({
     }
   }
 
+  const teamKitPaths = new Set();
+  for (const skill of BUNDLED_TEAM_KIT_SKILLS) {
+    if (hasEntry(files, `skills/${skill}`)) {
+      throw new Error(`Bundled cursor-team-kit skill "${skill}" collides with an existing pstack skill`);
+    }
+    const dir = join(teamKit, "skills", skill);
+    if (!existsSync(join(dir, "SKILL.md"))) {
+      throw new Error(`Missing bundled cursor-team-kit skill: ${dir}`);
+    }
+    for (const absPath of walk(dir)) {
+      const relInsideSkill = relative(dir, absPath);
+      const outPath = `skills/${skill}/${relInsideSkill}`;
+      teamKitPaths.add(outPath);
+      if (relInsideSkill === "SKILL.md") {
+        const raw = readFileSync(absPath, "utf8");
+        const fmError = checkAntigravityFrontmatter(outPath, raw);
+        if (fmError) throw new Error(`harness/pstack/antigravity/${fmError}`);
+        const transformed = transformSkillMarkdown(raw, skill, skill, false);
+        files.set(outPath, { bytes: Buffer.from(transformed, "utf8"), executable: false });
+      } else {
+        files.set(outPath, file(absPath));
+      }
+    }
+  }
+
   for (const absPath of walk(join(pstack, GUIDE))) {
     files.set(relative(pstack, absPath), file(absPath));
   }
@@ -401,6 +429,7 @@ export function buildAntigravityFiles({
   files.set(AGY_RUNNER, { bytes: readFileSync(join(pstack, AGY_RUNNER)), executable: true });
   files.set("README.md", file(join(pstack, "README.md")));
   files.set("LICENSE", file(join(pstack, "LICENSE")));
+  files.set("LICENSE.cursor-team-kit", file(join(teamKit, "LICENSE")));
   files.set("assets/logo.png", file(join(pstack, "assets", "logo.png")));
   files.set("plugin.json", {
     bytes: Buffer.from(`${JSON.stringify(buildManifest(pstack), null, 2)}\n`, "utf8"),
@@ -421,22 +450,32 @@ export function buildAntigravityFiles({
 
   for (const [path, entry] of files) {
     if (!path.endsWith(".md")) continue;
+    const isTeamKit = teamKitPaths.has(path);
+    const sourceRoot = isTeamKit ? teamKit : pstack;
+    const sourceRepoDir = isTeamKit ? "cursor-team-kit" : "pstack";
     let text = entry.bytes.toString("utf8");
     if (path !== AGY_ADAPTER && path !== ORCA_OVERLAY && path !== "rules/AGENTS.md") {
       text = rewriteSwarmRefs(text);
     }
     text = text.replace(LINK_RE, (link, href) => {
-      const target = resolvePstackPath(path, href, pstack);
-      const brief = AGY_BRIEFS.get(target);
-      if (brief) {
-        const rel = posix.relative(posix.dirname(path), brief);
-        const localHref = rel.startsWith("..") ? rel : `./${rel}`;
-        return `](${localHref}${href.slice(href.search(/[#?]|$/))})`;
+      const target = resolvePstackPath(path, href, sourceRoot);
+      if (!isTeamKit) {
+        const brief = AGY_BRIEFS.get(target);
+        if (brief) {
+          const rel = posix.relative(posix.dirname(path), brief);
+          const localHref = rel.startsWith("..") ? rel : `./${rel}`;
+          return `](${localHref}${href.slice(href.search(/[#?]|$/))})`;
+        }
       }
-      if (!target || target.split("/")[0] === ".." || hasEntry(files, target)) return link;
-      const srcTarget = target.replace(/^skills\/pstack-swarm(?=\/|$)/, "skills/swarm");
-      const kind = statSync(join(pstack, srcTarget)).isDirectory() ? "tree" : "blob";
-      return `](${github}/${kind}/main/pstack/${srcTarget}${href.slice(href.search(/[#?]|$/))})`;
+      if (!target || target.split("/")[0] === "..") return link;
+      if (isTeamKit) {
+        if (teamKitPaths.has(target) || [...teamKitPaths].some((k) => k.startsWith(`${target}/`))) return link;
+      } else if (hasEntry(files, target)) {
+        return link;
+      }
+      const srcTarget = isTeamKit ? target : target.replace(/^skills\/pstack-swarm(?=\/|$)/, "skills/swarm");
+      const kind = statSync(join(sourceRoot, srcTarget)).isDirectory() ? "tree" : "blob";
+      return `](${github}/${kind}/main/${sourceRepoDir}/${srcTarget}${href.slice(href.search(/[#?]|$/))})`;
     });
     entry.bytes = Buffer.from(text, "utf8");
   }
@@ -655,7 +694,7 @@ function main() {
     console.log("harness/pstack/antigravity is up to date.");
   } else {
     writeTree(AGY_OUT, files);
-    console.log(`${analysis.skills.length} skills generated in harness/pstack/antigravity`);
+    console.log(`${analysis.skills.length + BUNDLED_TEAM_KIT_SKILLS.length} skills generated in harness/pstack/antigravity`);
   }
 
   if (isInstall) {

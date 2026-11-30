@@ -67,7 +67,15 @@ Claude Code has no Cursor Automations, Bugbot, Cursor cloud agents, or built-in 
 | Cursor cloud agents | `environment: "cloud"` maps to a worktree, as in Subagent fields. Skip a step that needs the cloud agent itself, such as its dashboard status or its own machine. |
 | A built-in PR tool | Use the forge command that the step gives, such as `gh pr create`. That is not a skip, so write no line. |
 
+## Bundled `cursor-team-kit` Skills
+
+`/deslop` from `cursor-team-kit` is bundled at `<pstack>/skills/deslop/SKILL.md`. Read and follow it locally whenever a playbook calls `/deslop`.
+
+## Stub-Installed / Non-Plugin Fallback
+
+When pstack is loaded via skill stubs (for example through `pstack-harness` in `~/.claude/skills/`) rather than as a registered Claude Code plugin, `pstack:poteto-agent` and `pstack:comment-sicko` are not exposed in the `Agent` tool's subagent list. In that case, call `Agent` with `subagent_type: "general-purpose"` (passing mapped `model` and `effort`) and start its prompt by reading `<pstack>/agents/poteto-agent.md` (plus `<pstack>/skills/poteto-mode/worker.md` and `<pstack>/skills/poteto-mode/SKILL.md`) or `<pstack>/agents/comment-sicko.md` in full.
+
 ## Orca
 
-In an Orca-managed session (`ORCA_CLI_COMMAND`, `ORCA_AGENT_SESSION_ID`, `ORCA_TERMINAL_HANDLE`, or an Orca worker preamble), read [the Orca overlay](./orca.md) once per session: share `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` across Antigravity, Claude Code, and Codex for `/setup-pstack` and pstack skills, keep `Agent` (`pstack:poteto-agent`, `pstack:comment-sicko`) for same-vendor local work without separate worktrees, and dispatch `orca orchestration worker-start` for cross-vendor seats, second opinions, and `new-child` worktree fan-outs.
+In an Orca-managed session (`ORCA_CLI_COMMAND`, `ORCA_AGENT_SESSION_ID`, `ORCA_TERMINAL_HANDLE`, or an Orca worker preamble), read [the Orca overlay](./orca.md) once per session: share `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` across Antigravity, Claude Code, and Codex for `/setup-pstack` and pstack skills, keep `Agent` (`pstack:poteto-agent` / `pstack:comment-sicko`, or `general-purpose` with the bundled brief when stub-installed) for same-vendor local work without separate worktrees, and dispatch `orca orchestration worker-start` for cross-vendor seats, second opinions, and `new-child` worktree fan-outs.
 When absent (standalone Claude Code), ignore `orca.md` and follow this file as written (treating any `orca:*` spec like a non-Claude slug).
