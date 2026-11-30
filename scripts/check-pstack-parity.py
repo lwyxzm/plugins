@@ -46,7 +46,7 @@ def normalize_agy_header(header, name, generated):
     return header[:field.start(1)] + json.dumps(value) + header[field.end(1):]
 
 
-def comparable(text, path, host, generated):
+def comparable(text, path, host, generated, source_root=SOURCE):
     if generated and path.name == "SKILL.md":
         text = text.replace(WRAPPERS[host] + "\n\n", "", 1)
     if host == "codex" and path.name == "SKILL.md":
@@ -59,11 +59,12 @@ def comparable(text, path, host, generated):
         text = "---\n" + normalize_agy_header(header, path.parent.name, generated) + "---\n" + body
     # Resolve generated GitHub links back to their original local target.
     base = "https://github.com/cursor/plugins/"
+    source_name = source_root.name
     def local_link(match):
-        target = SOURCE / match[1]
-        relative = os.path.relpath(target, (SOURCE / path).parent)
+        target = source_root / match[1]
+        relative = os.path.relpath(target, (source_root / path).parent)
         return "](" + relative + match[2] + ")"
-    return re.sub(r'\]\(' + re.escape(base) + r'(?:tree|blob)/main/pstack/([^#?)\s]+)([^)\s]*)\)',
+    return re.sub(r'\]\(' + re.escape(base) + r'(?:tree|blob)/main/' + re.escape(source_name) + r'/([^#?)\s]+)([^)\s]*)\)',
                   local_link, text)
 
 
@@ -88,8 +89,8 @@ def check_host(host):
         outputs.remove(mapped)
         original, copy = base_root / path, shipped / "skills" / mapped
         if path.suffix == ".md":
-            same = (comparable(original.read_text(), path, host, False)
-                    == comparable(copy.read_text(), path, host, True))
+            same = (comparable(original.read_text(), path, host, False, base_root)
+                    == comparable(copy.read_text(), path, host, True, base_root))
         else:
             same = original.read_bytes() == copy.read_bytes()
         if not same or (original.stat().st_mode ^ copy.stat().st_mode) & 0o111:

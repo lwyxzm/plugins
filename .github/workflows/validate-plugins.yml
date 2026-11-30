@@ -3,19 +3,22 @@ name: Validate plugins
 on:
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install --no-save ajv ajv-formats fast-check@4.5.3
+        run: npm install --no-save --ignore-scripts ajv@8.20.0 ajv-formats@3.0.1 fast-check@4.5.3
 
       - name: Validate plugin definitions
         run: node scripts/validate-plugins.mjs

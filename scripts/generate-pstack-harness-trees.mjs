@@ -26,6 +26,7 @@ const CLAUDE_ADAPTER = "docs/harness/claude-code.md";
 const CODEX_ADAPTER = "docs/harness/codex.md";
 const GUIDE = "docs/guide";
 const ORCA_PLUGIN_SRC = join(ROOT, "scripts", "orca-plugin");
+const ORCA_PLUGIN_RUNTIME_FILES = ["main.mjs", "installer.mjs", "cli.mjs"];
 const ORCA_OMIT_PREFIXES = ["docs/guide/images/", "skills/statechart/scripts/test/"];
 const COMMAND = "node scripts/generate-pstack-harness-trees.mjs";
 const README = `# pstack harness tree
@@ -54,13 +55,12 @@ for (const skill of BUNDLED_TEAM_KIT_SKILLS) {
 for (const problem of problems) console.log(`FAIL ${problem}`);
 if (problems.length > 0) process.exit(1);
 
-// The pstack-relative path that a relative link in `from` points at, if that path exists.
-function resolve(from, href) {
-  return resolvePstackPath(from, href, PSTACK);
-}
-
 function has(files, path) {
   return hasEntry(files, path);
+}
+
+function isTeamKitSkillPath(path) {
+  return BUNDLED_TEAM_KIT_SKILLS.some((skill) => path === `skills/${skill}` || path.startsWith(`skills/${skill}/`));
 }
 
 function packageFiles(adapterPath, extras = []) {
@@ -100,9 +100,13 @@ function renderClaude() {
 
 \`/deslop\` from \`cursor-team-kit\` is bundled at \`<pstack>/skills/deslop/SKILL.md\`. Read and follow it locally whenever a playbook calls \`/deslop\`.
 
+## Stub-Installed / Non-Plugin Fallback
+
+When pstack is loaded via skill stubs (for example through \`pstack-harness\` in \`~/.claude/skills/\`) rather than as a registered Claude Code plugin, \`pstack:poteto-agent\` and \`pstack:comment-sicko\` are not exposed in the \`Agent\` tool's subagent list. In that case, call \`Agent\` with \`subagent_type: "general-purpose"\` (passing mapped \`model\` and \`effort\`) and start its prompt by reading \`<pstack>/agents/poteto-agent.md\` (plus \`<pstack>/skills/poteto-mode/worker.md\` and \`<pstack>/skills/poteto-mode/SKILL.md\`) or \`<pstack>/agents/comment-sicko.md\` in full.
+
 ## Orca
 
-In an Orca-managed session (\`ORCA_CLI_COMMAND\`, \`ORCA_AGENT_SESSION_ID\`, \`ORCA_TERMINAL_HANDLE\`, or an Orca worker preamble), read [the Orca overlay](./orca.md) once per session: share \`\${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md\` across Antigravity, Claude Code, and Codex for \`/setup-pstack\` and pstack skills, keep \`Agent\` (\`pstack:poteto-agent\`, \`pstack:comment-sicko\`) for same-vendor local work without separate worktrees, and dispatch \`orca orchestration worker-start\` for cross-vendor seats, second opinions, and \`new-child\` worktree fan-outs.
+In an Orca-managed session (\`ORCA_CLI_COMMAND\`, \`ORCA_AGENT_SESSION_ID\`, \`ORCA_TERMINAL_HANDLE\`, or an Orca worker preamble), read [the Orca overlay](./orca.md) once per session: share \`\${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md\` across Antigravity, Claude Code, and Codex for \`/setup-pstack\` and pstack skills, keep \`Agent\` (\`pstack:poteto-agent\` / \`pstack:comment-sicko\`, or \`general-purpose\` with the bundled brief when stub-installed) for same-vendor local work without separate worktrees, and dispatch \`orca orchestration worker-start\` for cross-vendor seats, second opinions, and \`new-child\` worktree fan-outs.
 When absent (standalone Claude Code), ignore \`orca.md\` and follow this file as written (treating any \`orca:*\` spec like a non-Claude slug).
 `;
   adapterEntry.bytes = Buffer.from(`${adapterEntry.bytes.toString("utf8").trimEnd()}\n${extraSections}`);
@@ -145,12 +149,20 @@ function renderCodex() {
 function rewriteLinks(files) {
   for (const [path, entry] of files) {
     if (!path.endsWith(".md")) continue;
+    const isTeamKit = isTeamKitSkillPath(path);
+    const sourceRoot = isTeamKit ? TEAM_KIT : PSTACK;
+    const sourceRepoDir = isTeamKit ? "cursor-team-kit" : "pstack";
     const text = entry.bytes.toString("utf8").replace(LINK, (link, href) => {
-      const target = resolve(path, href);
-      if (!target || target.split("/")[0] === ".." || has(files, target)) return link;
-      const srcTarget = target.replace(/^skills\/pstack-swarm(?=\/|$)/, "skills/swarm");
-      const kind = statSync(join(PSTACK, srcTarget)).isDirectory() ? "tree" : "blob";
-      return `](${GITHUB}/${kind}/main/pstack/${srcTarget}${href.slice(href.search(/[#?]|$/))})`;
+      const target = resolvePstackPath(path, href, sourceRoot);
+      if (!target || target.split("/")[0] === "..") return link;
+      if (isTeamKit) {
+        if (isTeamKitSkillPath(target) && has(files, target)) return link;
+      } else if (has(files, target)) {
+        return link;
+      }
+      const srcTarget = isTeamKit ? target : target.replace(/^skills\/pstack-swarm(?=\/|$)/, "skills/swarm");
+      const kind = statSync(join(sourceRoot, srcTarget)).isDirectory() ? "tree" : "blob";
+      return `](${GITHUB}/${kind}/main/${sourceRepoDir}/${srcTarget}${href.slice(href.search(/[#?]|$/))})`;
     });
     entry.bytes = Buffer.from(text);
   }
@@ -179,6 +191,7 @@ function renderOrcaPlugin({ claudeFiles, codexFiles, agyFiles }) {
     CLAUDE_ADAPTER,
     CODEX_ADAPTER,
     "docs/harness/antigravity.md",
+    "docs/harness/run-external-agent.mjs",
     "rules/AGENTS.md",
   ]);
   const isHostOnly = (path) =>
@@ -188,9 +201,6 @@ function renderOrcaPlugin({ claudeFiles, codexFiles, agyFiles }) {
   for (const [path, entry] of slimClaude) {
     if (isHostOnly(path)) continue;
     common.set(path, entry);
-  }
-  if (slimCodex.has("docs/harness/run-external-agent.mjs")) {
-    common.set("docs/harness/run-external-agent.mjs", slimCodex.get("docs/harness/run-external-agent.mjs"));
   }
   if (slimAgy.has("assets/logo.png")) {
     common.set("assets/logo.png", slimAgy.get("assets/logo.png"));
@@ -239,12 +249,24 @@ function renderOrcaPlugin({ claudeFiles, codexFiles, agyFiles }) {
     executable: false,
   });
 
+  const runtimeFiles = new Map();
+  for (const name of ORCA_PLUGIN_RUNTIME_FILES) {
+    const src = join(ORCA_PLUGIN_SRC, name);
+    runtimeFiles.set(name, { bytes: readFileSync(src), executable: name === "cli.mjs" });
+  }
+
+  // Hash both payload contents and plugin runtime code so installer/stub updates trigger auto-refresh.
   const hasher = createHash("sha256");
-  for (const path of [...payloadFiles.keys()].sort()) {
-    const entry = payloadFiles.get(path);
-    hasher.update(`${path}\0${entry.executable ? "1" : "0"}\0`);
-    hasher.update(entry.bytes);
-    hasher.update("\n");
+  for (const [sourceMap, prefix] of [
+    [payloadFiles, ""],
+    [runtimeFiles, "runtime/"],
+  ]) {
+    for (const path of [...sourceMap.keys()].sort()) {
+      const entry = sourceMap.get(path);
+      hasher.update(`${prefix}${path}\0${entry.executable ? "1" : "0"}\0`);
+      hasher.update(entry.bytes);
+      hasher.update("\n");
+    }
   }
   const digest = hasher.digest("hex").slice(0, 16);
   const versionText = `pstack ${pluginMeta.version}\nbundle-sha256 ${digest}\n`;
@@ -254,10 +276,7 @@ function renderOrcaPlugin({ claudeFiles, codexFiles, agyFiles }) {
   });
 
   const files = new Map(payloadFiles);
-  for (const name of ["main.mjs", "installer.mjs", "cli.mjs"]) {
-    const src = join(ORCA_PLUGIN_SRC, name);
-    files.set(name, { bytes: readFileSync(src), executable: name === "cli.mjs" });
-  }
+  for (const [name, entry] of runtimeFiles) files.set(name, entry);
   files.set("LICENSE", file(join(PSTACK, "LICENSE")));
   files.set("LICENSE.cursor-team-kit", file(join(TEAM_KIT, "LICENSE")));
 
@@ -314,8 +333,8 @@ function renderOrcaPlugin({ claudeFiles, codexFiles, agyFiles }) {
 
 Self-contained Orca plugin wrapper for this fork's custom \`pstack\` harness.
 
-- **Antigravity (\`~/.gemini\`)**: installs the native 1x-quota plugin at \`~/.gemini/config/plugins/pstack/\` (zero \`agents/\` directory, \`pstack-swarm\` rename, explicit invocation guards, preserved \`rules/AGENTS.md\`) and syncs skill symlinks in \`~/.gemini/config/skills/\`.
-- **Claude Code (\`~/.claude\`)**: installs the full bundle under \`~/.pstack-harness/claude-code/\` and marker-protected stubs under \`~/.claude/skills/\`.
+- **Antigravity (\`~/.gemini\`)**: installs the native 1x-quota plugin at \`~/.gemini/config/plugins/pstack/\` (zero \`agents/\` directory, \`pstack-swarm\` rename, explicit invocation guards, preserved custom \`rules/AGENTS.md\`) and syncs skill symlinks in \`~/.gemini/config/skills/\`.
+- **Claude Code (\`~/.claude\`)**: installs the full bundle under \`~/.pstack-harness/claude-code/\` and marker-protected stubs under \`~/.claude/skills/\` (with automatic \`general-purpose\` brief fallback when the Claude plugin is not registered).
 - **Codex (\`~/.codex\`)**: installs the full bundle under \`~/.pstack-harness/codex/\` and marker-protected stubs + \`agents/openai.yaml\` manual-invocation policies under \`~/.agents/skills/\`.
 - **Shared Orca overlay**: all three hosts share \`docs/harness/orca.md\` and \`~/.config/pstack/orca-models.md\` inside Orca while keeping standalone adapters outside Orca.
 
@@ -349,8 +368,10 @@ for (const [tree, files] of [["claude-code", claudeFiles], ["codex", codexFiles]
   for (const [path, entry] of files) {
     rendered.set(`${tree}/${path}`, entry);
     if (!path.endsWith(".md")) continue;
+    const isTeamKit = isTeamKitSkillPath(path);
+    const sourceRoot = isTeamKit ? TEAM_KIT : PSTACK;
     for (const [, href] of entry.bytes.toString("utf8").matchAll(LINK)) {
-      const target = resolve(path, href);
+      const target = resolvePstackPath(path, href, sourceRoot);
       if (target && !has(files, target)) dangling.push(`harness/pstack/${tree}/${path} links to ${href}, which is not in the tree`);
     }
   }

@@ -5,72 +5,82 @@ on:
     - cron: '23 * * * *'
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: sync-upstream-pstack
   cancel-in-progress: false
 
 jobs:
-  sync:
+  # Untrusted upstream code is fetched, merged, regenerated, and tested strictly in a read-only job
+  # with persist-credentials: false so no write token is ever present while running merged scripts.
+  prepare:
     if: github.repository == 'lwyxzm/plugins' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      needed: ${{ steps.check.outputs.needed }}
+      target: ${{ steps.check.outputs.target }}
+      short: ${{ steps.check.outputs.short }}
+      head_sha: ${{ steps.bundle.outputs.head_sha }}
+      base_sha: ${{ steps.check.outputs.base_sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Check upstream revision
+      - name: Check immutable upstream revision
         id: check
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           git remote add upstream https://github.com/cursor/plugins.git
           git fetch --no-tags upstream main
+          base=$(git rev-parse HEAD)
           target=$(git rev-parse upstream/main)
           short=$(git rev-parse --short "$target")
-          branch="sync/upstream-$short"
 
-          if git merge-base --is-ancestor "$target" HEAD; then
+          if git merge-base --is-ancestor "$target" "$base"; then
             echo "main already contains upstream/main at $target."
             echo "needed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          existing=$(gh pr list --repo "${{ github.repository }}" --base main --head "$branch" --state open --json url --jq '.[0].url // empty')
-          if [[ -n "$existing" ]]; then
-            echo "Open sync PR already exists: $existing"
-            echo "needed=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          # Skip work if the rolling sync/upstream branch already contains this exact upstream SHA.
+          if git ls-remote --exit-code --heads origin refs/heads/sync/upstream >/dev/null 2>&1; then
+            git fetch --no-tags origin sync/upstream
+            if git merge-base --is-ancestor "$target" FETCH_HEAD && git merge-base --is-ancestor "$base" FETCH_HEAD; then
+              echo "origin/sync/upstream already contains upstream/main ($target) and main ($base)."
+              echo "needed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
 
           echo "needed=true" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$base" >> "$GITHUB_OUTPUT"
           echo "target=$target" >> "$GITHUB_OUTPUT"
           echo "short=$short" >> "$GITHUB_OUTPUT"
-          echo "branch=$branch" >> "$GITHUB_OUTPUT"
 
-      - name: Install validation dependencies
+      - name: Install pinned validation dependencies without scripts
         if: steps.check.outputs.needed == 'true'
-        run: npm install --no-save ajv ajv-formats fast-check@4.5.3
+        run: npm install --no-save --ignore-scripts ajv@8.20.0 ajv-formats@3.0.1 fast-check@4.5.3
 
-      - name: Merge upstream and regenerate pstack packages
+      - name: Merge pinned upstream SHA and regenerate pstack packages
         if: steps.check.outputs.needed == 'true'
         env:
-          BRANCH: ${{ steps.check.outputs.branch }}
+          TARGET: ${{ steps.check.outputs.target }}
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git checkout -b "$BRANCH"
-          node scripts/sync-upstream.mjs --no-install
+          git checkout -b sync/upstream
+          node scripts/sync-upstream.mjs --no-install --target "$TARGET"
 
       - name: Validate plugins, parity, quota guards, and Orca plugin
         if: steps.check.outputs.needed == 'true'
@@ -85,23 +95,100 @@ jobs:
           node scripts/sync-upstream.mjs --self-test
           node --disable-warning=ExperimentalWarning --test pstack/skills/*/scripts/test/*.test.ts
 
-      - name: Push sync branch and open pull request
+      - name: Export verified commit bundle
+        id: bundle
         if: steps.check.outputs.needed == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BRANCH: ${{ steps.check.outputs.branch }}
+          BASE_SHA: ${{ steps.check.outputs.base_sha }}
           TARGET: ${{ steps.check.outputs.target }}
-          SHORT: ${{ steps.check.outputs.short }}
         run: |
           set -euo pipefail
-          git push --force-with-lease origin "HEAD:refs/heads/$BRANCH"
-          pr_url=$(gh pr list --repo "${{ github.repository }}" --base main --head "$BRANCH" --state open --json url --jq '.[0].url // empty')
-          if [[ -z "$pr_url" ]]; then
-            pr_url=$(gh pr create \
-              --repo "${{ github.repository }}" \
-              --base main \
-              --head "$BRANCH" \
-              --title "Sync upstream/main at $SHORT" \
-              --body "Automated hourly sync of \`cursor/plugins\` at \`$TARGET\` with regenerated \`harness/pstack\` trees (Antigravity, Claude Code, Codex, and Orca plugin). All plugin, parity, 1x-quota, and Orca installer checks passed.")
+          head_sha=$(git rev-parse HEAD)
+          parent2=$(git rev-parse HEAD^2)
+          test "$parent2" = "$TARGET"
+          git bundle create "$RUNNER_TEMP/sync-upstream.bundle" "$BASE_SHA..HEAD"
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Upload commit bundle
+        if: steps.check.outputs.needed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-upstream-bundle
+          path: ${{ runner.temp }}/sync-upstream.bundle
+          retention-days: 1
+
+  # Privileged publish job runs only trusted workflow steps and never executes code from the bundle.
+  # Configure optional repository secret SYNC_PR_TOKEN (fine-grained PAT or GitHub App token with
+  # contents:write + pull-requests:write) so pull_request checks auto-trigger on the sync PR.
+  # When SYNC_PR_TOKEN is unset, GITHUB_TOKEN opens/updates the PR cleanly (prepare already ran all checks).
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download commit bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: sync-upstream-bundle
+          path: ${{ runner.temp }}
+
+      - name: Verify bundle, push rolling sync/upstream branch, and create or update PR
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PR_TOKEN || secrets.GITHUB_TOKEN }}
+          BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+          TARGET: ${{ needs.prepare.outputs.target }}
+          SHORT: ${{ needs.prepare.outputs.short }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags "$RUNNER_TEMP/sync-upstream.bundle" "refs/heads/sync/upstream:refs/heads/sync/upstream"
+          test "$(git rev-parse refs/heads/sync/upstream)" = "$HEAD_SHA"
+          test "$(git rev-parse refs/heads/sync/upstream^1)" = "$BASE_SHA"
+          test "$(git rev-parse refs/heads/sync/upstream^2)" = "$TARGET"
+
+          # Authenticate only the git push without persisting credentials in .git/config.
+          auth_header=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
+          if git ls-remote --exit-code --heads origin refs/heads/sync/upstream >/dev/null 2>&1; then
+            expected_remote=$(git ls-remote --heads origin refs/heads/sync/upstream | awk '{print $1}')
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth_header" \
+              push --force-with-lease="refs/heads/sync/upstream:$expected_remote" \
+              origin "refs/heads/sync/upstream:refs/heads/sync/upstream"
+          else
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth_header" \
+              push origin "refs/heads/sync/upstream:refs/heads/sync/upstream"
           fi
-          echo "Opened sync PR: $pr_url" >> "$GITHUB_STEP_SUMMARY"
+
+          title="Sync upstream/main at $SHORT"
+          body="Automated sync of \`cursor/plugins\` at \`$TARGET\` with regenerated \`harness/pstack\` trees (Antigravity, Claude Code, Codex, and Orca plugin).
+
+All plugin, parity, 1x-quota, Orca installer, and skill script checks passed in the read-only \`prepare\` job before publishing."
+
+          find_pr() {
+            gh pr list --repo "${{ github.repository }}" --base main --head sync/upstream --state open \
+              --json number,url,isCrossRepository \
+              --jq 'map(select(.isCrossRepository == false))[0] // empty'
+          }
+
+          existing=$(find_pr)
+          if [[ -n "$existing" ]]; then
+            pr_num=$(printf '%s' "$existing" | jq -r '.number')
+            pr_url=$(printf '%s' "$existing" | jq -r '.url')
+            gh pr edit "$pr_num" --repo "${{ github.repository }}" --title "$title" --body "$body"
+            echo "Updated sync PR: $pr_url" >> "$GITHUB_STEP_SUMMARY"
+          else
+            if ! pr_url=$(gh pr create --repo "${{ github.repository }}" --base main --head sync/upstream --title "$title" --body "$body"); then
+              existing=$(find_pr)
+              [[ -n "$existing" ]] || exit 1
+              pr_url=$(printf '%s' "$existing" | jq -r '.url')
+            fi
+            echo "Opened sync PR: $pr_url" >> "$GITHUB_STEP_SUMMARY"
+          fi

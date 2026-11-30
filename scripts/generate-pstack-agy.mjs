@@ -395,6 +395,7 @@ export function buildAntigravityFiles({
     }
   }
 
+  const teamKitPaths = new Set();
   for (const skill of BUNDLED_TEAM_KIT_SKILLS) {
     if (hasEntry(files, `skills/${skill}`)) {
       throw new Error(`Bundled cursor-team-kit skill "${skill}" collides with an existing pstack skill`);
@@ -406,6 +407,7 @@ export function buildAntigravityFiles({
     for (const absPath of walk(dir)) {
       const relInsideSkill = relative(dir, absPath);
       const outPath = `skills/${skill}/${relInsideSkill}`;
+      teamKitPaths.add(outPath);
       if (relInsideSkill === "SKILL.md") {
         const raw = readFileSync(absPath, "utf8");
         const fmError = checkAntigravityFrontmatter(outPath, raw);
@@ -448,22 +450,32 @@ export function buildAntigravityFiles({
 
   for (const [path, entry] of files) {
     if (!path.endsWith(".md")) continue;
+    const isTeamKit = teamKitPaths.has(path);
+    const sourceRoot = isTeamKit ? teamKit : pstack;
+    const sourceRepoDir = isTeamKit ? "cursor-team-kit" : "pstack";
     let text = entry.bytes.toString("utf8");
     if (path !== AGY_ADAPTER && path !== ORCA_OVERLAY && path !== "rules/AGENTS.md") {
       text = rewriteSwarmRefs(text);
     }
     text = text.replace(LINK_RE, (link, href) => {
-      const target = resolvePstackPath(path, href, pstack);
-      const brief = AGY_BRIEFS.get(target);
-      if (brief) {
-        const rel = posix.relative(posix.dirname(path), brief);
-        const localHref = rel.startsWith("..") ? rel : `./${rel}`;
-        return `](${localHref}${href.slice(href.search(/[#?]|$/))})`;
+      const target = resolvePstackPath(path, href, sourceRoot);
+      if (!isTeamKit) {
+        const brief = AGY_BRIEFS.get(target);
+        if (brief) {
+          const rel = posix.relative(posix.dirname(path), brief);
+          const localHref = rel.startsWith("..") ? rel : `./${rel}`;
+          return `](${localHref}${href.slice(href.search(/[#?]|$/))})`;
+        }
       }
-      if (!target || target.split("/")[0] === ".." || hasEntry(files, target)) return link;
-      const srcTarget = target.replace(/^skills\/pstack-swarm(?=\/|$)/, "skills/swarm");
-      const kind = statSync(join(pstack, srcTarget)).isDirectory() ? "tree" : "blob";
-      return `](${github}/${kind}/main/pstack/${srcTarget}${href.slice(href.search(/[#?]|$/))})`;
+      if (!target || target.split("/")[0] === "..") return link;
+      if (isTeamKit) {
+        if (teamKitPaths.has(target) || [...teamKitPaths].some((k) => k.startsWith(`${target}/`))) return link;
+      } else if (hasEntry(files, target)) {
+        return link;
+      }
+      const srcTarget = isTeamKit ? target : target.replace(/^skills\/pstack-swarm(?=\/|$)/, "skills/swarm");
+      const kind = statSync(join(sourceRoot, srcTarget)).isDirectory() ? "tree" : "blob";
+      return `](${github}/${kind}/main/${sourceRepoDir}/${srcTarget}${href.slice(href.search(/[#?]|$/))})`;
     });
     entry.bytes = Buffer.from(text, "utf8");
   }

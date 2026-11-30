@@ -87,13 +87,13 @@ Read every receipt and follow `next` or printed recovery steps. If a receipt is 
 
 Each `--worktree new-child` or `new-top-level` dispatch leaves a worktree and a branch behind. Removing them is part of finishing, not optional.
 
-1. Clean up once the Run has settled and its result is safe: merged, cherry-picked, or reported to the user who confirmed what to keep.
-2. Remove only worktrees created by this Run (`ORCA orchestration worker-list --environment local --run <run_id>` names them).
-3. Remove **child worktrees before their parent**, each with `ORCA worktree rm --worktree "path:<path>" --delete-branch`. Orca stops sessions inside the worktree and preserves any branch whose commits it cannot prove are merged.
+1. Record the created worktree identifier (`result.workspace` / path) and execution host (`--environment local` or `--on <server>`) from each `worker-start` receipt that used `new-child` or `new-top-level`. Never include pre-existing or `--worktree current` workspaces in the cleanup list.
+2. Clean up once the worker(s) or Run have settled and their result is safe: merged, cherry-picked, or reported to the user who confirmed what to keep. For a multi-worker Run, you may cross-check against `ORCA orchestration worker-list --environment local --run <run_id>`, still removing only the created worktree IDs recorded from launch receipts.
+3. Remove **child worktrees before their parent** on their recorded host, each with `ORCA worktree rm --environment local --worktree "id:<workspace_id>" --delete-branch` (or `--worktree "path:<path>"` when only the path was recorded; substitute the recorded `--environment <selector>` for remote hosts). Orca stops sessions inside the worktree and preserves any branch whose commits it cannot prove are merged.
 4. Never use `git worktree remove`, `rm -rf`, or `--force` for Orca-managed worktrees. If Orca refuses a removal, report the worktree path and reason to the user as a decision.
 5. End your final reply with the worktrees removed and any branches Orca kept, including the commit SHA each branch holds.
 
 | Cursor | Orca |
 | --- | --- |
-| The Worktree cleanup playbook (`git worktree list`, `git worktree remove --force <path>`) | `ORCA worktree list --json` and `ORCA worktree rm --worktree "path:<path>" --delete-branch`, keeping the same gates (pinned or active chats win; uncommitted work needs the user's decision first). |
+| The Worktree cleanup playbook (`git worktree list`, `git worktree remove --force <path>`) | `ORCA worktree list --environment local --json` and `ORCA worktree rm --environment local --worktree "path:<path>" --delete-branch`, keeping the same gates (pinned or active chats win; uncommitted work needs the user's decision first). |
 | `/deslop` from `cursor-team-kit` | Bundled at `<pstack>/skills/deslop/SKILL.md`; read and follow it locally. |

@@ -8,17 +8,23 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ORCA_DIR = join(ROOT, "harness", "pstack", "orca");
+const HARNESS_OUT = join(ROOT, "harness", "pstack");
+const ORCA_OMIT = ["docs/guide/images/", "skills/statechart/scripts/test/"];
 
 const {
   antigravityPluginDir,
@@ -31,120 +37,231 @@ const {
   uninstall,
 } = await import(new URL("../harness/pstack/orca/installer.mjs", import.meta.url));
 
+function walkRel(dir) {
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    if (name === ".DS_Store") continue;
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) {
+      for (const child of walkRel(full)) out.push(`${name}/${child}`);
+    } else {
+      out.push(name);
+    }
+  }
+  return out.sort();
+}
+
 const root = mkdtempSync(join(tmpdir(), "pstack-orca-plugin-test-"));
 try {
-  const home = join(root, "home");
-  const payload = join(root, "payload");
-  cpSync(join(ORCA_DIR, "payload"), payload, { recursive: true });
+  // === Scenario A: Fresh install, exact host inventory parity, doctor completeness, untouched default rules upgrade & clean uninstall ===
+  {
+    const home = join(root, "home-default-rules");
+    mkdirSync(join(home, ".gemini"), { recursive: true });
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    mkdirSync(join(home, ".codex"), { recursive: true });
 
-  mkdirSync(join(home, ".gemini", "config", "plugins", "pstack", "rules"), { recursive: true });
-  mkdirSync(join(home, ".gemini", "config", "skills", "my-custom-skill"), { recursive: true });
-  mkdirSync(join(home, ".claude", "skills", "tdd"), { recursive: true });
-  mkdirSync(join(home, ".codex"), { recursive: true });
-  mkdirSync(join(home, ".agents", "skills", "my-codex-skill"), { recursive: true });
-  mkdirSync(join(home, ".config", "pstack"), { recursive: true });
+    // Uninstalled home must fail doctor()
+    const preDoctor = doctor({ home });
+    assert.equal(preDoctor.ok, false, "uninstalled home must not pass doctor()");
+    assert.ok(preDoctor.issues.some((i) => i.includes("not installed")));
 
-  const customAgyRules = "# user-configured: true\nfeature, refactoring: pro\n";
-  writeFileSync(join(home, ".gemini", "config", "plugins", "pstack", "rules", "AGENTS.md"), customAgyRules, "utf8");
-  writeFileSync(join(home, ".gemini", "config", "skills", "my-custom-skill", "SKILL.md"), "user agy skill\n", "utf8");
-  writeFileSync(join(home, ".claude", "skills", "tdd", "SKILL.md"), "user claude tdd\n", "utf8");
-  writeFileSync(join(home, ".agents", "skills", "my-codex-skill", "SKILL.md"), "user codex skill\n", "utf8");
-  writeFileSync(join(home, ".config", "pstack", "orca-models.md"), "# defaults: 3\nbug-fix: claude-opus-5-5-high-fast\n", "utf8");
+    const res = install({ home });
+    assert.equal(res.incomplete, false);
+    assert.equal(doctor({ home }).ok, true);
 
-  // 1. Before first install, refreshInstalled is a no-op
-  assert.equal(refreshInstalled({ home, payload }), null);
-  assert.equal(existsSync(harnessHome(home)), false);
+    // Exact inventory check against harness/pstack/{antigravity,claude-code,codex} minus omitted large assets
+    const claudeBundle = join(harnessHome(home), "claude-code");
+    const codexBundle = join(harnessHome(home), "codex");
+    const agyPlugin = antigravityPluginDir(home);
 
-  // 2. Seed a temporary synthetic skill to verify retired-skill cleanup on refresh
-  const manifest = JSON.parse(readFileSync(join(payload, "manifest.json"), "utf8"));
-  manifest.skills.push("retired-temp-skill");
-  manifest.antigravitySkills.push("retired-temp-skill");
-  writeFileSync(join(payload, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
-  mkdirSync(join(payload, "common", "skills", "retired-temp-skill"), { recursive: true });
-  writeFileSync(
-    join(payload, "common", "skills", "retired-temp-skill", "SKILL.md"),
-    "---\nname: retired-temp-skill\ndescription: temp\n---\n\n# Temp\n",
-    "utf8",
-  );
+    assert.equal(existsSync(join(claudeBundle, "docs", "harness", "run-external-agent.mjs")), false, "run-external-agent.mjs must not leak into Claude Code bundle");
+    assert.equal(existsSync(join(codexBundle, "docs", "harness", "run-external-agent.mjs")), true);
+    assert.equal(existsSync(join(agyPlugin, "docs", "harness", "run-external-agent.mjs")), true);
+    assert.equal(existsSync(join(agyPlugin, "agents")), false, "Antigravity install must never have agents/");
+    assert.ok(
+      readFileSync(join(claudeBundle, "docs", "harness", "claude-code.md"), "utf8").includes("general-purpose"),
+      "Claude Code adapter must document stub-installed general-purpose fallback",
+    );
 
-  const installed = install({ home, payload });
-  assert.equal(installed.dryRun, false);
-  assert.equal(refreshInstalled({ home, payload }), null, "identical VERSION must not reinstall");
+    const expectedInventory = (hostDir) =>
+      walkRel(hostDir).filter((p) => !ORCA_OMIT.some((prefix) => p.startsWith(prefix)));
+    const actualInventory = (installedDir) =>
+      walkRel(installedDir).filter((p) => p !== "VERSION" && p !== ".pstack-harness.json");
 
-  // 3. Antigravity assertions: 1x quota (zero agents/), pstack-swarm, deslop, sop, preserved rules, symlinks
-  const agyDir = antigravityPluginDir(home);
-  assert.equal(existsSync(join(agyDir, "agents")), false, "Antigravity install must not have agents/");
-  assert.ok(existsSync(join(agyDir, "docs", "harness", "briefs", "poteto-agent.md")));
-  assert.ok(existsSync(join(agyDir, "docs", "harness", "orca.md")));
-  assert.ok(readFileSync(join(agyDir, "docs", "harness", "orca.md"), "utf8").includes("orca worktree rm") || readFileSync(join(agyDir, "docs", "harness", "orca.md"), "utf8").includes("ORCA worktree rm"));
-  assert.ok(existsSync(join(agyDir, "skills", "pstack-swarm", "SKILL.md")));
-  assert.equal(existsSync(join(agyDir, "skills", "swarm")), false, "Antigravity must rename swarm to pstack-swarm");
-  assert.ok(existsSync(join(agyDir, "skills", "deslop", "SKILL.md")), "Antigravity must bundle deslop");
-  assert.ok(existsSync(join(agyDir, "skills", "sop", "SKILL.md")), "Antigravity must keep custom /sop");
-  assert.equal(readFileSync(join(agyDir, "rules", "AGENTS.md"), "utf8"), customAgyRules);
-  assert.equal(
-    readlinkSync(join(home, ".gemini", "config", "skills", "deslop")),
-    join(agyDir, "skills", "deslop"),
-  );
-  assert.equal(
-    readFileSync(join(home, ".gemini", "config", "skills", "my-custom-skill", "SKILL.md"), "utf8"),
-    "user agy skill\n",
-  );
+    assert.deepEqual(actualInventory(claudeBundle), expectedInventory(join(HARNESS_OUT, "claude-code")));
+    assert.deepEqual(actualInventory(codexBundle), expectedInventory(join(HARNESS_OUT, "codex")));
+    assert.deepEqual(actualInventory(agyPlugin), expectedInventory(join(HARNESS_OUT, "antigravity")));
 
-  // 4. Claude Code & Codex assertions: user skill preserved, deslop & sop installed, Codex openai.yaml written
-  assert.equal(readFileSync(join(home, ".claude", "skills", "tdd", "SKILL.md"), "utf8"), "user claude tdd\n");
-  assert.ok(existsSync(join(home, ".claude", "skills", "deslop", "SKILL.md")));
-  assert.ok(existsSync(join(home, ".claude", "skills", "sop", "SKILL.md")));
-  assert.ok(existsSync(join(home, ".agents", "skills", "deslop", "SKILL.md")));
-  assert.ok(existsSync(join(home, ".agents", "skills", "poteto-mode", "agents", "openai.yaml")));
-  assert.equal(existsSync(join(home, ".agents", "skills", "deslop", "agents", "openai.yaml")), false);
-  assert.ok(existsSync(join(home, ".claude", "skills", "retired-temp-skill", "SKILL.md")));
-  assert.ok(existsSync(join(home, ".agents", "skills", "retired-temp-skill", "SKILL.md")));
-  assert.equal(lstatSync(join(home, ".gemini", "config", "skills", "retired-temp-skill")).isSymbolicLink(), true);
+    // Doctor must catch missing Antigravity skill link, missing Claude stub, missing Codex openai.yaml
+    unlinkSync(join(home, ".gemini", "config", "skills", "arena"));
+    rmSync(join(home, ".claude", "skills", "deslop"), { recursive: true, force: true });
+    unlinkSync(join(home, ".agents", "skills", "poteto-mode", "agents", "openai.yaml"));
+    const brokenDoc = doctor({ home });
+    assert.equal(brokenDoc.ok, false);
+    assert.ok(brokenDoc.issues.some((i) => i.includes("antigravity: missing expected skill arena")));
+    assert.ok(brokenDoc.issues.some((i) => i.includes("claude: missing expected skill deslop")));
+    assert.ok(brokenDoc.issues.some((i) => i.includes("codex: missing or invalid manual-invocation policy for poteto-mode")));
+    install({ home });
+    assert.equal(doctor({ home }).ok, true);
 
-  // 5. Doctor passes on clean install
-  const healthy = doctor({ home });
-  assert.equal(healthy.ok, true, `Expected doctor ok, got issues: ${healthy.issues.join("; ")}`);
+    // Upgrade with changed default rules/AGENTS.md must replace UNEDITED previous default (not freeze it!)
+    const nextPayload = join(root, "payload-updated-rules");
+    cpSync(join(ORCA_DIR, "payload"), nextPayload, { recursive: true });
+    const nextRulesPath = join(nextPayload, "hosts", "antigravity", "rules", "AGENTS.md");
+    writeFileSync(nextRulesPath, `${readFileSync(nextRulesPath, "utf8")}\n# shipped-upgrade-line\n`, "utf8");
+    writeFileSync(join(nextPayload, "VERSION"), "pstack 99.0.1\nbundle-sha256 deadbeef00000001\n", "utf8");
 
-  // 6. Doctor catches forbidden Antigravity agents/ dir
-  mkdirSync(join(agyDir, "agents"), { recursive: true });
-  const badQuota = doctor({ home });
-  assert.equal(badQuota.ok, false);
-  assert.ok(badQuota.issues.some((m) => m.includes("forbidden agents/")));
-  rmSync(join(agyDir, "agents"), { recursive: true, force: true });
+    const refreshed = refreshInstalled({ home, payload: nextPayload });
+    assert.ok(refreshed);
+    const agyRes = refreshed.agents.find((a) => a.agent === "antigravity");
+    assert.equal(agyRes.preservedRules, false, "untouched default rules/AGENTS.md must upgrade to new shipped default");
+    assert.ok(readFileSync(join(agyPlugin, "rules", "AGENTS.md"), "utf8").includes("# shipped-upgrade-line"));
 
-  // 7. Upgrade refreshes automatically and prunes retired skill across all three hosts
-  const nextPayload = join(root, "payload-next");
-  cpSync(join(ORCA_DIR, "payload"), nextPayload, { recursive: true });
-  const nextVersion = readFileSync(join(nextPayload, "VERSION"), "utf8").replace(/^pstack .+/, "pstack 99.0.0");
-  writeFileSync(join(nextPayload, "VERSION"), nextVersion, "utf8");
+    // Uninstalling untouched default rules leaves no orphan plugin dir or rules/
+    const removed = uninstall({ home, payload: nextPayload });
+    assert.equal(removed.keptAgyRules, false);
+    assert.equal(existsSync(agyPlugin), false, "uninstall of untouched defaults must remove pluginDir cleanly");
+  }
 
-  const refreshed = refreshInstalled({ home, payload: nextPayload });
-  assert.ok(refreshed, "newer VERSION must trigger refreshInstalled");
-  assert.equal(status({ home }).version, nextVersion.trim());
-  assert.equal(existsSync(join(home, ".claude", "skills", "retired-temp-skill")), false);
-  assert.equal(existsSync(join(home, ".agents", "skills", "retired-temp-skill")), false);
-  assert.equal(existsSync(join(home, ".gemini", "config", "skills", "retired-temp-skill")), false);
-  assert.equal(readFileSync(join(agyDir, "rules", "AGENTS.md"), "utf8"), customAgyRules);
-  assert.equal(readFileSync(join(home, ".claude", "skills", "tdd", "SKILL.md"), "utf8"), "user claude tdd\n");
-  assert.equal(doctor({ home }).ok, true);
+  // === Scenario B: User customization preservation, retired skill pruning, symlink safety, ownership guards, and rollback ===
+  {
+    const home = join(root, "home-custom");
+    const payload = join(root, "payload-custom");
+    cpSync(join(ORCA_DIR, "payload"), payload, { recursive: true });
 
-  // 8. CLI smoke test
-  const cli = spawnSync("node", [join(ORCA_DIR, "cli.mjs"), "doctor", "--home", home, "--json"], { encoding: "utf8" });
-  assert.equal(cli.status, 0, cli.stderr);
-  assert.equal(JSON.parse(cli.stdout).ok, true);
+    mkdirSync(join(home, ".gemini", "config", "skills", "my-custom-skill"), { recursive: true });
+    mkdirSync(join(home, ".claude", "skills", "tdd"), { recursive: true });
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    mkdirSync(join(home, ".agents", "skills", "my-codex-skill"), { recursive: true });
+    mkdirSync(join(home, ".config", "pstack"), { recursive: true });
 
-  // 9. Uninstall cleans managed entries while preserving user files, custom rules, and orca-models.md
-  const removed = uninstall({ home, payload: nextPayload });
-  assert.equal(removed.keptModels, true);
-  assert.equal(removed.keptAgyRules, true);
-  assert.equal(refreshInstalled({ home, payload: nextPayload }), null);
-  assert.equal(readFileSync(join(agyDir, "rules", "AGENTS.md"), "utf8"), customAgyRules);
-  assert.equal(readFileSync(orcaModelsPath(home), "utf8").includes("claude-opus-5-5-high-fast"), true);
-  assert.equal(readFileSync(join(home, ".claude", "skills", "tdd", "SKILL.md"), "utf8"), "user claude tdd\n");
-  assert.equal(readFileSync(join(home, ".agents", "skills", "my-codex-skill", "SKILL.md"), "utf8"), "user codex skill\n");
-  assert.equal(existsSync(join(home, ".claude", "skills", "deslop")), false);
-  assert.equal(existsSync(join(home, ".agents", "skills", "deslop")), false);
+    writeFileSync(join(home, ".gemini", "config", "skills", "my-custom-skill", "SKILL.md"), "user agy skill\n", "utf8");
+    writeFileSync(join(home, ".claude", "skills", "tdd", "SKILL.md"), "user claude tdd\n", "utf8");
+    writeFileSync(join(home, ".agents", "skills", "my-codex-skill", "SKILL.md"), "user codex skill\n", "utf8");
+    writeFileSync(join(home, ".config", "pstack", "orca-models.md"), "# defaults: 3\nbug-fix: claude-opus-5-5-high-fast\n", "utf8");
+
+    // Seed retired temp skill in payload
+    const manifest = JSON.parse(readFileSync(join(payload, "manifest.json"), "utf8"));
+    manifest.skills.push("retired-temp-skill");
+    manifest.antigravitySkills.push("retired-temp-skill");
+    writeFileSync(join(payload, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+    mkdirSync(join(payload, "common", "skills", "retired-temp-skill"), { recursive: true });
+    writeFileSync(
+      join(payload, "common", "skills", "retired-temp-skill", "SKILL.md"),
+      "---\nname: retired-temp-skill\ndescription: temp\n---\n\n# Temp\n",
+      "utf8",
+    );
+
+    assert.equal(refreshInstalled({ home, payload }), null);
+    install({ home, payload });
+    assert.equal(refreshInstalled({ home, payload }), null);
+
+    // Edit Antigravity rules/AGENTS.md (even without # user-configured: true) -> must be preserved via recorded digest
+    const agyDir = antigravityPluginDir(home);
+    const customAgyRules = "# my custom override\nfeature, refactoring: pro\n";
+    writeFileSync(join(agyDir, "rules", "AGENTS.md"), customAgyRules, "utf8");
+
+    // Corrupt payload (missing mandatory skill) must throw BEFORE destroying live bundles
+    const brokenPayload = join(root, "payload-broken");
+    cpSync(payload, brokenPayload, { recursive: true });
+    rmSync(join(brokenPayload, "common", "skills", "deslop"), { recursive: true, force: true });
+    rmSync(join(brokenPayload, "hosts", "claude-code", "skills", "deslop"), { recursive: true, force: true });
+    writeFileSync(join(brokenPayload, "VERSION"), "pstack 99.9.9\nbundle-sha256 badbadbadbad0000\n", "utf8");
+    assert.throws(() => refreshInstalled({ home, payload: brokenPayload }), /missing.*deslop/i);
+    assert.equal(doctor({ home, payload }).ok, true, "failed upgrade must leave live install intact and healthy");
+
+    // Symlink safety inside a stub directory: symlinked SKILL.md or agents/ must NEVER overwrite or delete target outside stub
+    const outsideSecret = join(root, "outside-secret.txt");
+    const outsideAgentsDir = join(root, "outside-agents");
+    mkdirSync(outsideAgentsDir, { recursive: true });
+    writeFileSync(outsideSecret, "DO_NOT_TOUCH\n", "utf8");
+    writeFileSync(join(outsideAgentsDir, "openai.yaml"), "KEEP_ME\n", "utf8");
+
+    const claudeBro = join(home, ".claude", "skills", "bro");
+    unlinkSync(join(claudeBro, "SKILL.md"));
+    symlinkSync(outsideSecret, join(claudeBro, "SKILL.md"));
+
+    const codexPoteto = join(home, ".agents", "skills", "poteto-mode");
+    rmSync(join(codexPoteto, "agents"), { recursive: true, force: true });
+    symlinkSync(outsideAgentsDir, join(codexPoteto, "agents"), "dir");
+
+    // Upgrade to clean next payload (without retired-temp-skill)
+    const nextPayload = join(root, "payload-next");
+    cpSync(join(ORCA_DIR, "payload"), nextPayload, { recursive: true });
+    const nextVersion = readFileSync(join(nextPayload, "VERSION"), "utf8").replace(/^pstack .+/, "pstack 99.0.0");
+    writeFileSync(join(nextPayload, "VERSION"), nextVersion, "utf8");
+
+    const refreshed = refreshInstalled({ home, payload: nextPayload });
+    assert.ok(refreshed);
+    assert.equal(readFileSync(outsideSecret, "utf8"), "DO_NOT_TOUCH\n", "upgrade must never write through symlinked SKILL.md");
+    assert.equal(readFileSync(join(outsideAgentsDir, "openai.yaml"), "utf8"), "KEEP_ME\n", "upgrade must never write through symlinked agents/");
+    assert.equal(status({ home }).version, nextVersion.trim());
+    assert.equal(existsSync(join(home, ".claude", "skills", "retired-temp-skill")), false);
+    assert.equal(existsSync(join(home, ".agents", "skills", "retired-temp-skill")), false);
+    assert.equal(existsSync(join(home, ".gemini", "config", "skills", "retired-temp-skill")), false);
+    assert.equal(readFileSync(join(agyDir, "rules", "AGENTS.md"), "utf8"), customAgyRules);
+    assert.equal(readFileSync(join(home, ".claude", "skills", "tdd", "SKILL.md"), "utf8"), "user claude tdd\n");
+
+    // Uninstall must NOT follow symlinked SKILL.md or agents/ either
+    const removed = uninstall({ home, payload: nextPayload });
+    assert.equal(removed.keptModels, true);
+    assert.equal(removed.keptAgyRules, true);
+    assert.equal(readFileSync(outsideSecret, "utf8"), "DO_NOT_TOUCH\n");
+    assert.equal(readFileSync(join(outsideAgentsDir, "openai.yaml"), "utf8"), "KEEP_ME\n");
+    assert.equal(readFileSync(join(agyDir, "rules", "AGENTS.md"), "utf8"), customAgyRules);
+    assert.equal(readFileSync(orcaModelsPath(home), "utf8").includes("claude-opus-5-5-high-fast"), true);
+    assert.equal(readFileSync(join(home, ".claude", "skills", "tdd", "SKILL.md"), "utf8"), "user claude tdd\n");
+    assert.equal(readFileSync(join(home, ".agents", "skills", "my-codex-skill", "SKILL.md"), "utf8"), "user codex skill\n");
+  }
+
+  // === Scenario C: Ownership protection & blocked-host VERSION withholding ===
+  {
+    const home = join(root, "home-ownership");
+    mkdirSync(join(home, ".gemini", "config", "plugins", "pstack", "skills", "user-only-skill"), { recursive: true });
+    mkdirSync(join(home, ".gemini", "config", "skills"), { recursive: true });
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    mkdirSync(join(harnessHome(home), "codex"), { recursive: true });
+
+    const agyUserSkill = join(home, ".gemini", "config", "plugins", "pstack", "skills", "user-only-skill", "SKILL.md");
+    writeFileSync(agyUserSkill, "precious\n", "utf8");
+    const agyLink = join(home, ".gemini", "config", "skills", "user-only-skill");
+    symlinkSync(dirname(agyUserSkill), agyLink, "dir");
+    const unmarkedCodexFile = join(harnessHome(home), "codex", "user-note.txt");
+    writeFileSync(unmarkedCodexFile, "keep-me\n", "utf8");
+
+    // Block Claude skills dir with a file
+    writeFileSync(join(home, ".claude", "skills"), "not-a-dir\n", "utf8");
+
+    const blockedRes = install({ home });
+    assert.equal(blockedRes.incomplete, true, "blocked hosts must mark install incomplete");
+    assert.equal(existsSync(join(harnessHome(home), "VERSION")), false, "incomplete install must withhold global VERSION");
+    assert.equal(blockedRes.agents.find((a) => a.agent === "antigravity").status, "blocked");
+    assert.equal(blockedRes.agents.find((a) => a.agent === "codex").status, "blocked");
+    assert.equal(blockedRes.agents.find((a) => a.agent === "claude").status, "blocked");
+    assert.equal(readFileSync(agyUserSkill, "utf8"), "precious\n");
+    assert.equal(readFileSync(unmarkedCodexFile, "utf8"), "keep-me\n");
+
+    // Uninstall must NOT touch unmarked Antigravity links or unmarked Codex bundle!
+    uninstall({ home });
+    assert.equal(lstatSync(agyLink).isSymbolicLink(), true, "uninstall must not unlink Antigravity links when pluginDir is unmarked");
+    assert.equal(readFileSync(agyUserSkill, "utf8"), "precious\n");
+    assert.equal(readFileSync(unmarkedCodexFile, "utf8"), "keep-me\n");
+
+    // Clear blockers -> install now succeeds and finalizes VERSION
+    rmSync(join(home, ".gemini", "config", "plugins", "pstack"), { recursive: true, force: true });
+    unlinkSync(agyLink);
+    rmSync(join(harnessHome(home), "codex"), { recursive: true, force: true });
+    unlinkSync(join(home, ".claude", "skills"));
+
+    const okRes = install({ home });
+    assert.equal(okRes.incomplete, false);
+    assert.equal(existsSync(join(harnessHome(home), "VERSION")), true);
+
+    const cli = spawnSync("node", [join(ORCA_DIR, "cli.mjs"), "doctor", "--home", home, "--json"], { encoding: "utf8" });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.equal(JSON.parse(cli.stdout).ok, true);
+  }
 
   console.log("test-orca-plugin: ALL ASSERTIONS PASSED");
 } finally {

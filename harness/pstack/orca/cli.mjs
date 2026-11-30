@@ -41,7 +41,11 @@ if (command === 'doctor') {
   } else {
     console.log(`pstack harness home: ${result.home} (${result.version?.split('\n')[0] ?? 'not installed'})`)
     for (const a of result.agents) {
-      console.log(`${a.agent}: ${a.count} installed, ${a.broken} broken, ${a.stale} stale`)
+      if (a.status === 'not-installed') {
+        console.log(`${a.agent}: not installed`)
+      } else {
+        console.log(`${a.agent}: ${a.count} installed, ${a.broken} broken, ${a.stale} stale, ${a.missing ?? 0} missing`)
+      }
     }
     for (const issue of result.issues.slice(0, 10)) console.log(`  - ${issue}`)
     if (result.issues.length > 10) console.log(`  ... +${result.issues.length - 10} more`)
