@@ -1,0 +1,107 @@
+name: Sync upstream pstack
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream-pstack
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'lwyxzm/plugins' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check upstream revision
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/cursor/plugins.git
+          git fetch --no-tags upstream main
+          target=$(git rev-parse upstream/main)
+          short=$(git rev-parse --short "$target")
+          branch="sync/upstream-$short"
+
+          if git merge-base --is-ancestor "$target" HEAD; then
+            echo "main already contains upstream/main at $target."
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          existing=$(gh pr list --repo "${{ github.repository }}" --base main --head "$branch" --state open --json url --jq '.[0].url // empty')
+          if [[ -n "$existing" ]]; then
+            echo "Open sync PR already exists: $existing"
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "needed=true" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Install validation dependencies
+        if: steps.check.outputs.needed == 'true'
+        run: npm install --no-save ajv ajv-formats fast-check@4.5.3
+
+      - name: Merge upstream and regenerate pstack packages
+        if: steps.check.outputs.needed == 'true'
+        env:
+          BRANCH: ${{ steps.check.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -b "$BRANCH"
+          node scripts/sync-upstream.mjs --no-install
+
+      - name: Validate plugins, parity, quota guards, and Orca plugin
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          node scripts/validate-plugins.mjs
+          node scripts/generate-pstack-harness-trees.mjs --check
+          python3 scripts/check-pstack-parity.py
+          node scripts/test-pstack-agy-quota-and-orca.mjs
+          node scripts/test-orca-plugin.mjs
+          node scripts/check-pstack-docs.mjs
+          node scripts/sync-upstream.mjs --self-test
+          node --disable-warning=ExperimentalWarning --test pstack/skills/*/scripts/test/*.test.ts
+
+      - name: Push sync branch and open pull request
+        if: steps.check.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.check.outputs.branch }}
+          TARGET: ${{ steps.check.outputs.target }}
+          SHORT: ${{ steps.check.outputs.short }}
+        run: |
+          set -euo pipefail
+          git push --force-with-lease origin "HEAD:refs/heads/$BRANCH"
+          pr_url=$(gh pr list --repo "${{ github.repository }}" --base main --head "$BRANCH" --state open --json url --jq '.[0].url // empty')
+          if [[ -z "$pr_url" ]]; then
+            pr_url=$(gh pr create \
+              --repo "${{ github.repository }}" \
+              --base main \
+              --head "$BRANCH" \
+              --title "Sync upstream/main at $SHORT" \
+              --body "Automated hourly sync of \`cursor/plugins\` at \`$TARGET\` with regenerated \`harness/pstack\` trees (Antigravity, Claude Code, Codex, and Orca plugin). All plugin, parity, 1x-quota, and Orca installer checks passed.")
+          fi
+          echo "Opened sync PR: $pr_url" >> "$GITHUB_STEP_SUMMARY"

@@ -31,19 +31,20 @@ Keep work in the host's built-in subagents whenever no other vendor or separate 
 ## 3. Starting Workers & Collecting Results
 
 1. **Pin local execution:** Pass `--environment local` on local `agent installed`, `worker-start`, `run-create`, `task-create`, `task-list`, and `worker-list` commands so `ORCA_ENVIRONMENT` or a pairing code cannot misroute them. Use `--on <server>` only for paired servers (read `ORCA skills get orchestration --reference references/placement-and-remote.md` first).
-2. **Write specs to files, never heredocs:** Write each worker's self-contained brief with a file tool and pass `--spec-file <path>`. Never use heredocs (`<<`) or here-strings (`<<<`), which can hang the shell.
-3. **Worker kickoff contract:** Workers see no parent history. State the target, deliverable, editable scope, constraints, and verification commands. Under `/poteto-mode`, line 1 of every spec is `Read <pstack>/skills/poteto-mode/worker.md before anything else.` (absolute path) plus a one-line inline fallback (work solo without subagents unless authorized, hold to kickoff bar, report only verified runs). When a worker takes a `poteto-agent` or `comment-sicko` brief, reference the host's brief path (`<pstack>/docs/harness/briefs/<name>.md` in Antigravity; `<pstack>/agents/<name>.md` in Claude Code and Codex) or inline it for remote hosts. If the user named the execution machine, end the spec with `Placement: this machine (local), the user named it.`.
-4. **Worktree rules:**
+2. **Group multi-worker phases under one Run:** When a phase starts more than one worker (such as `/arena`, `/interrogate`, or multi-arm `/pstack-swarm`), create a shared Run first with `ORCA orchestration run-create --environment local --objective "<goal>" --json` and pass `--run <run_id>` to every `worker-start` in that phase so all seats can be listed and cleaned up together via `ORCA orchestration worker-list --environment local --run <run_id>`.
+3. **Write specs to files, never heredocs:** Write each worker's self-contained brief with a file tool and pass `--spec-file <path>`. Never use heredocs (`<<`) or here-strings (`<<<`), which can hang the shell.
+4. **Worker kickoff contract:** Workers see no parent history. State the target, deliverable, editable scope, constraints, and verification commands. Under `/poteto-mode`, line 1 of every spec is `Read <pstack>/skills/poteto-mode/worker.md before anything else.` (absolute path) plus a one-line inline fallback (work solo without subagents unless authorized, hold to kickoff bar, report only verified runs). When a worker takes a `poteto-agent` or `comment-sicko` brief, reference the host's brief path (`<pstack>/docs/harness/briefs/<name>.md` in Antigravity; `<pstack>/agents/<name>.md` in Claude Code and Codex) or inline it for remote hosts. If the user named the execution machine, end the spec with `Placement: this machine (local), the user named it.`.
+5. **Worktree rules:**
    - Never run raw `git worktree add`; let `worker-start` create worktrees.
    - For `--worktree new-child`, pass an explicit branch name or commit SHA for `--base-branch` (e.g., `git rev-parse HEAD`) when branching from the coordinator's current commit, because bare `--base-branch HEAD` can resolve against the repository's primary checkout instead of a secondary worktree.
    - Because `new-child` checks out a Git ref without uncommitted edits, if `git status --porcelain` is dirty and those edits are in scope, write `git diff --binary HEAD` to a patch file outside the repo (and copy in-scope untracked files beside it) and instruct each worker to apply them in its own child worktree. Respect Expo/mobile cache rules (never `--clean` or delete `ios/`, `android/`, or native build caches).
    - Never pass creation flags (`--name`, `--repo`, `--base-branch`, `--display-name`, `--comment`, `--setup`) with `--worktree current`.
-5. **Parallel launch in one shell command (up to ~4 workers per group):** Separate tool calls run sequentially and each `worker-start` waits for agent readiness. Follow `ORCA skills get orchestration --reference references/parallel-start.md` with per-worker receipt and error files:
+6. **Parallel launch in one shell command (up to ~4 workers per group):** Separate tool calls run sequentially and each `worker-start` waits for agent readiness. Follow `ORCA skills get orchestration --reference references/parallel-start.md` with per-worker receipt and error files (passing `--run "$run_id"` from `run-create`):
 
 ```sh
 receipts=$(mktemp -d)
-ORCA orchestration worker-start --environment local --spec-file seat-a.md --worktree new-child --name seat-a --agent codex --json >"$receipts/a.out" 2>"$receipts/a.err" & a_pid=$!
-ORCA orchestration worker-start --environment local --spec-file seat-b.md --worktree new-child --name seat-b --agent antigravity --json >"$receipts/b.out" 2>"$receipts/b.err" & b_pid=$!
+ORCA orchestration worker-start --environment local --run "$run_id" --spec-file seat-a.md --worktree new-child --name seat-a --agent codex --json >"$receipts/a.out" 2>"$receipts/a.err" & a_pid=$!
+ORCA orchestration worker-start --environment local --run "$run_id" --spec-file seat-b.md --worktree new-child --name seat-b --agent antigravity --json >"$receipts/b.out" 2>"$receipts/b.err" & b_pid=$!
 a_status=0; wait "$a_pid" || a_status=$?
 b_status=0; wait "$b_pid" || b_status=$?
 printf 'seat-a exit %s\nseat-b exit %s\n' "$a_status" "$b_status"
@@ -52,9 +53,9 @@ cat "$receipts/a.out" "$receipts/a.err" "$receipts/b.out" "$receipts/b.err"
 
 Read every receipt and follow `next` or printed recovery steps. If a receipt is missing or cut off, check `ORCA orchestration worker-list --environment local` before doing anything else — never re-launch the same spec blindly.
 
-6. **Reactive wakeup (never poll):** End your turn after launching workers. Orca wakes you with `worker_done`, `question`, and `escalation` messages. Never run `sleep`, polling loops, or ad-hoc `orca orchestration check` scripts (calling `check` drains the mail that wakes you); run `check` only when a wake explicitly prints that command.
-7. **Steering, reading, cross-judge & worker mode:**
-   - Never steer or read workers via `orca terminal` (structured chat workers have none). Use `ORCA orchestration worker-read --dispatch <dispatch_id>`, `ORCA orchestration send --to dispatch:<dispatch_id> --subject "<topic>" --body-file <path>` (maps Cursor `resume`), and `ORCA orchestration reply --id <message_id> --body-file <path>`.
+7. **Reactive wakeup (never poll):** End your turn after launching workers. Orca wakes you with `worker_done`, `question`, and `escalation` messages. Never run `sleep`, polling loops, or ad-hoc `orca orchestration check` scripts (calling `check` drains the mail that wakes you); run `check` only when a wake explicitly prints that command.
+8. **Steering, reading, cross-judge & worker mode:**
+   - Never steer or read workers via `orca terminal` (structured chat workers have none). Use `ORCA orchestration worker-read --dispatch <dispatch_id>` (pass `--source transcript` when a step needs exact commands and output), `ORCA orchestration send --to dispatch:<dispatch_id> --subject "<topic>" --body-file <path>` (maps Cursor `resume`), and `ORCA orchestration reply --id <message_id> --body-file <path>`.
    - Start a fresh worker for re-reviews or fix checks so the reviewer keeps fresh eyes.
    - For `/arena` Phase C cross-judge, pick an eligible model from a vendor different from the coordinator's and give anonymous candidate labels (`candidate-1`, `candidate-2`, ...).
    - When you are the dispatched worker: `AskQuestion` maps to `ORCA orchestration ask` (then end your turn), do delegated skill steps inline unless the task authorizes sub-workers, and report completion once with `worker_done`.
@@ -81,3 +82,18 @@ Read every receipt and follow `next` or printed recovery steps. If a receipt is 
   1. Run `ORCA agent installed --environment local --json` (`result.agents[].id`). Pair installed agents with confirmed/entitled model IDs and efforts (`xhigh` or below) plus `inherit-parent`, `auto`, and `orca:<agent>`. Treat any unentitled or unavailable default (such as an unentitled model) as unresolved and ask the user.
   2. Load `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` if present; otherwise start from upstream `setup-pstack` Step 5 defaults (applying Step 2 retirement/migration rules) and Step 3 budget ladder (`large` / `medium` / `small` on `xhigh > high > medium > low`).
   3. Confirm the role table, create `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/` if needed, and write `orca-models.md` as plain Markdown (no frontmatter, `# defaults: 3`, `# budget: ...`, one line per role). Do NOT overwrite standalone host rule files during an Orca `/setup-pstack` run.
+
+## 5. Clean Up Created Worktrees
+
+Each `--worktree new-child` or `new-top-level` dispatch leaves a worktree and a branch behind. Removing them is part of finishing, not optional.
+
+1. Clean up once the Run has settled and its result is safe: merged, cherry-picked, or reported to the user who confirmed what to keep.
+2. Remove only worktrees created by this Run (`ORCA orchestration worker-list --environment local --run <run_id>` names them).
+3. Remove **child worktrees before their parent**, each with `ORCA worktree rm --worktree "path:<path>" --delete-branch`. Orca stops sessions inside the worktree and preserves any branch whose commits it cannot prove are merged.
+4. Never use `git worktree remove`, `rm -rf`, or `--force` for Orca-managed worktrees. If Orca refuses a removal, report the worktree path and reason to the user as a decision.
+5. End your final reply with the worktrees removed and any branches Orca kept, including the commit SHA each branch holds.
+
+| Cursor | Orca |
+| --- | --- |
+| The Worktree cleanup playbook (`git worktree list`, `git worktree remove --force <path>`) | `ORCA worktree list --json` and `ORCA worktree rm --worktree "path:<path>" --delete-branch`, keeping the same gates (pinned or active chats win; uncommitted work needs the user's decision first). |
+| `/deslop` from `cursor-team-kit` | Bundled at `<pstack>/skills/deslop/SKILL.md`; read and follow it locally. |

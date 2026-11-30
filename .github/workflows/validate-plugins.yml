@@ -29,6 +29,9 @@ jobs:
       - name: Test Antigravity 1x-quota guards and Orca overlay
         run: node scripts/test-pstack-agy-quota-and-orca.mjs
 
+      - name: Test Orca plugin installer and auto-refresh
+        run: node scripts/test-orca-plugin.mjs
+
       - name: Check pstack docs
         run: node scripts/check-pstack-docs.mjs
 

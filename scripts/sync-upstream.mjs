@@ -164,6 +164,10 @@ function syncRepo(repoRoot, opts) {
 function seedMinimalRepo(targetDir) {
   cpSync(join(ROOT, "pstack"), join(targetDir, "pstack"), { recursive: true });
   cpSync(join(ROOT, "cursor-team-kit", "skills"), join(targetDir, "cursor-team-kit", "skills"), { recursive: true });
+  cpSync(join(ROOT, "cursor-team-kit", "LICENSE"), join(targetDir, "cursor-team-kit", "LICENSE"));
+  if (existsSync(join(ROOT, "scripts", "orca-plugin"))) {
+    cpSync(join(ROOT, "scripts", "orca-plugin"), join(targetDir, "scripts", "orca-plugin"), { recursive: true });
+  }
   for (const name of ["generate-pstack-agy.mjs", "generate-pstack-harness-trees.mjs", "check-pstack-docs.mjs", "check-pstack-parity.py", "sync-upstream.mjs"]) {
     const dst = join(targetDir, "scripts", name);
     mkdirSync(dirname(dst), { recursive: true });

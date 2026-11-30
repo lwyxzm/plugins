@@ -2,7 +2,7 @@
 
 Apply this adapter to the bundled skills, playbooks, agent briefs, and guides. Follow current session instructions, repository rules, permissions, and tool schemas.
 
-- A pstack slash command names a bundled skill. Read its sibling `skills/<name>/SKILL.md` directly when applying it from another skill. Users can select skills from the Codex skill picker. Paths to bundled files are relative to the plugin root.
+- A pstack slash command names a bundled skill (including `/deslop` from `cursor-team-kit`, bundled at `skills/deslop/SKILL.md`). Read its sibling `skills/<name>/SKILL.md` directly when applying it from another skill. Users can select skills from the Codex skill picker. Paths to bundled files are relative to the plugin root.
 - Use the session's plan tool for todolists and its user-input tool when available and appropriate. Use the shell for repository commands and search, subject to repository rules.
 - Cursor Task and project workers refer to the session's supported delegation tools. Delegate only when authorized by current instructions. Use `agents/poteto-agent.md` and `agents/comment-sicko.md` as brief material when applicable. Supply only fields and model names confirmed by the current tool. Preserve read-only and isolation requirements. If a capability is unavailable, do eligible work in the current session.
 - Whenever running a pstack skill, read the user's pstack role settings from `$CODEX_HOME/pstack/models.md` if present (default `~/.codex/pstack/models.md`). Apply those overrides to linked playbooks and delegated roles. This is the Codex mapping for the Cursor model rule throughout pstack. Include the resolved role and settings when handing work to a worker that cannot read this file.

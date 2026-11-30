@@ -8,6 +8,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "pstack"
+TEAM_KIT = ROOT / "cursor-team-kit"
+BUNDLED_TEAM_KIT_SKILLS = ("deslop",)
 HOSTS = ("codex", "antigravity")
 WRAPPERS = {
     "codex": "For Codex, read [the Codex adapter](../../docs/harness/codex.md) before following this skill. Its host mappings also apply to linked playbooks.",
@@ -67,10 +69,15 @@ def comparable(text, path, host, generated):
 
 def check_host(host):
     shipped = ROOT / "harness/pstack" / host
-    sources = inventory(SOURCE / "skills")
+    source_entries = [(SOURCE, rel) for rel in sorted(inventory(SOURCE / "skills"))]
+    for skill in BUNDLED_TEAM_KIT_SKILLS:
+        skill_root = TEAM_KIT / "skills" / skill
+        source_entries.extend(
+            (TEAM_KIT, Path(skill) / rel) for rel in sorted(inventory(skill_root))
+        )
     outputs = inventory(shipped / "skills")
     errors = []
-    for rel in sorted(sources):
+    for base_root, rel in source_entries:
         path = Path("skills") / rel
         mapped = rel
         if host == "antigravity" and rel.parts[0] == "swarm":
@@ -79,7 +86,7 @@ def check_host(host):
             errors.append(f"{host}: missing {mapped}")
             continue
         outputs.remove(mapped)
-        original, copy = SOURCE / path, shipped / "skills" / mapped
+        original, copy = base_root / path, shipped / "skills" / mapped
         if path.suffix == ".md":
             same = (comparable(original.read_text(), path, host, False)
                     == comparable(copy.read_text(), path, host, True))
