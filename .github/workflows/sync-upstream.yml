@@ -106,7 +106,8 @@ jobs:
           head_sha=$(git rev-parse HEAD)
           parent2=$(git rev-parse HEAD^2)
           test "$parent2" = "$TARGET"
-          git bundle create "$RUNNER_TEMP/sync-upstream.bundle" "$BASE_SHA..HEAD"
+          git bundle create "$RUNNER_TEMP/sync-upstream.bundle" "$BASE_SHA..refs/heads/sync/upstream"
+          git bundle list-heads "$RUNNER_TEMP/sync-upstream.bundle" | grep -q "refs/heads/sync/upstream$"
           echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
 
       - name: Upload commit bundle

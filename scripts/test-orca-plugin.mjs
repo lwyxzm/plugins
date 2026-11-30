@@ -212,6 +212,15 @@ try {
     assert.equal(readFileSync(orcaModelsPath(home), "utf8").includes("claude-opus-5-5-high-fast"), true);
     assert.equal(readFileSync(join(home, ".claude", "skills", "tdd", "SKILL.md"), "utf8"), "user claude tdd\n");
     assert.equal(readFileSync(join(home, ".agents", "skills", "my-codex-skill", "SKILL.md"), "utf8"), "user codex skill\n");
+
+    // Reinstall after uninstall kept custom Antigravity rules/AGENTS.md must succeed and keep custom rules!
+    rmSync(claudeBro, { recursive: true, force: true });
+    rmSync(codexPoteto, { recursive: true, force: true });
+    const reinstalled = install({ home, payload: nextPayload });
+    assert.equal(reinstalled.incomplete, false, "reinstall after rules-only uninstall must not be blocked");
+    assert.equal(reinstalled.agents.find((a) => a.agent === "antigravity").status, "ok");
+    assert.equal(readFileSync(join(agyDir, "rules", "AGENTS.md"), "utf8"), customAgyRules);
+    assert.equal(doctor({ home, payload: nextPayload }).ok, true);
   }
 
   // === Scenario C: Ownership protection & blocked-host VERSION withholding ===
@@ -261,6 +270,34 @@ try {
     const cli = spawnSync("node", [join(ORCA_DIR, "cli.mjs"), "doctor", "--home", home, "--json"], { encoding: "utf8" });
     assert.equal(cli.status, 0, cli.stderr);
     assert.equal(JSON.parse(cli.stdout).ok, true);
+  }
+
+  // === Scenario D: Partially blocked first install retries automatically via refreshInstalled() once unblocked ===
+  {
+    const home = join(root, "home-partial-retry");
+    mkdirSync(join(home, ".gemini"), { recursive: true });
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    // Block only Claude on first install; Antigravity & Codex succeed
+    writeFileSync(join(home, ".claude", "skills"), "blocker\n", "utf8");
+
+    const first = install({ home });
+    assert.equal(first.incomplete, true);
+    assert.equal(first.agents.find((a) => a.agent === "antigravity").status, "ok");
+    assert.equal(first.agents.find((a) => a.agent === "codex").status, "ok");
+    assert.equal(first.agents.find((a) => a.agent === "claude").status, "blocked");
+    assert.equal(existsSync(join(harnessHome(home), "VERSION")), false);
+    assert.equal(existsSync(join(harnessHome(home), ".incomplete")), true);
+
+    // Clear blocker -> refreshInstalled() automatically retries and completes installation
+    unlinkSync(join(home, ".claude", "skills"));
+    const retried = refreshInstalled({ home });
+    assert.ok(retried, "refreshInstalled must retry a partially completed install");
+    assert.equal(retried.incomplete, false);
+    assert.equal(existsSync(join(harnessHome(home), "VERSION")), true);
+    assert.equal(existsSync(join(harnessHome(home), ".incomplete")), false);
+    assert.equal(doctor({ home }).ok, true);
+    assert.equal(refreshInstalled({ home }), null, "subsequent refreshInstalled must be a no-op once completed");
   }
 
   console.log("test-orca-plugin: ALL ASSERTIONS PASSED");

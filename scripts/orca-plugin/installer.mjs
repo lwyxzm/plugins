@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url'
 
 const PAYLOAD = join(dirname(fileURLToPath(import.meta.url)), 'payload')
 const MARKER = '.pstack-harness.json'
+const INCOMPLETE_MARKER = '.incomplete'
 const CODEX_POLICY = join('agents', 'openai.yaml')
 const CODEX_POLICY_TEXT = 'policy:\n  allow_implicit_invocation: false\n'
 
@@ -155,7 +156,18 @@ function findAgentsPath(dir) {
   return null
 }
 
+function isAdoptableRulesOnlyAgyDir(pluginDir) {
+  if (entryKind(pluginDir) !== 'dir') return false
+  const top = readdirSync(pluginDir)
+  if (top.length !== 1 || top[0] !== 'rules') return false
+  const rulesDir = join(pluginDir, 'rules')
+  if (entryKind(rulesDir) !== 'dir') return false
+  const ruleEntries = readdirSync(rulesDir)
+  return ruleEntries.length === 1 && ruleEntries[0] === 'AGENTS.md' && entryKind(join(rulesDir, 'AGENTS.md')) === 'file'
+}
+
 function isAdoptableLegacyAgyPlugin(pluginDir, manifest) {
+  if (isAdoptableRulesOnlyAgyDir(pluginDir)) return true
   if (entryKind(pluginDir) !== 'dir') return false
   if (entryKind(join(pluginDir, 'plugin.json')) !== 'file') return false
   if (entryKind(join(pluginDir, 'docs', 'harness', 'antigravity.md')) !== 'file') return false
@@ -531,17 +543,29 @@ export function install({ home = homedir(), payload = PAYLOAD, dryRun = false } 
   }
 
   const incomplete = agents.some((a) => a.status === 'blocked')
-  if (!dryRun && !incomplete) {
-    const pending = join(store, `VERSION.next-${uniqueSuffix()}`)
-    writeFileSync(pending, `${info.version}\n`, 'utf8')
-    renameSync(pending, join(store, 'VERSION'))
+  const anyInstalled = agents.some((a) => a.status === 'ok')
+  if (!dryRun) {
+    const incompletePath = join(store, INCOMPLETE_MARKER)
+    if (!incomplete) {
+      const pending = join(store, `VERSION.next-${uniqueSuffix()}`)
+      writeFileSync(pending, `${info.version}\n`, 'utf8')
+      renameSync(pending, join(store, 'VERSION'))
+      rmSync(incompletePath, { force: true })
+    } else if (anyInstalled) {
+      atomicWriteFile(incompletePath, `${info.version}\n`)
+    }
   }
 
   return { home: store, version: info.version, dryRun, incomplete, agents }
 }
 
 export function refreshInstalled({ home = homedir(), payload = PAYLOAD } = {}) {
-  const installed = join(harnessHome(home), 'VERSION')
+  const store = harnessHome(home)
+  const installed = join(store, 'VERSION')
+  const incompletePath = join(store, INCOMPLETE_MARKER)
+  if (entryKind(incompletePath) === 'file') {
+    return install({ home, payload })
+  }
   if (entryKind(installed) !== 'file') return null
   const current = cleanVersion(readFileSync(installed, 'utf8'))
   const next = cleanVersion(readFileSync(join(payload, 'VERSION'), 'utf8'))
@@ -607,6 +631,7 @@ export function uninstall({ home = homedir(), payload = PAYLOAD, dryRun = false 
 
   if (!dryRun && entryKind(store) === 'dir') {
     rmSync(join(store, 'VERSION'), { force: true })
+    rmSync(join(store, INCOMPLETE_MARKER), { force: true })
     removeIfEmpty(store)
   }
 
