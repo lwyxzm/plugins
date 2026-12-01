@@ -84,6 +84,16 @@ jobs:
           git checkout -b sync/upstream
           node scripts/sync-upstream.mjs --no-install --target "$TARGET"
 
+      - name: Lint GitHub Actions workflows
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          tarball="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -sSfL -o "$tarball" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
       - name: Validate plugins, parity, quota guards, and Orca plugin
         if: steps.check.outputs.needed == 'true'
         run: |
