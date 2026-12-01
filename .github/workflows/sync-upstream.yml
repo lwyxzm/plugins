@@ -62,10 +62,12 @@ jobs:
             fi
           fi
 
-          echo "needed=true" >> "$GITHUB_OUTPUT"
-          echo "base_sha=$base" >> "$GITHUB_OUTPUT"
-          echo "target=$target" >> "$GITHUB_OUTPUT"
-          echo "short=$short" >> "$GITHUB_OUTPUT"
+          {
+            echo "needed=true"
+            echo "base_sha=$base"
+            echo "target=$target"
+            echo "short=$short"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Install pinned validation dependencies without scripts
         if: steps.check.outputs.needed == 'true'
@@ -169,9 +171,9 @@ jobs:
           fi
 
           title="Sync upstream/main at $SHORT"
-          body="Automated sync of \`cursor/plugins\` at \`$TARGET\` with regenerated \`harness/pstack\` trees (Antigravity, Claude Code, Codex, and Orca plugin).
-
-All plugin, parity, 1x-quota, Orca installer, and skill script checks passed in the read-only \`prepare\` job before publishing."
+          body=$(printf '%s\n\n%s' \
+            "Automated sync of \`cursor/plugins\` at \`$TARGET\` with regenerated \`harness/pstack\` trees (Antigravity, Claude Code, Codex, and Orca plugin)." \
+            "All plugin, parity, 1x-quota, Orca installer, and skill script checks passed in the read-only \`prepare\` job before publishing.")
 
           find_pr() {
             gh pr list --repo "${{ github.repository }}" --base main --head sync/upstream --state open \
