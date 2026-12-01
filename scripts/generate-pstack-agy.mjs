@@ -427,6 +427,8 @@ export function buildAntigravityFiles({
   files.set(AGY_ADAPTER, file(adapterPath));
   files.set(ORCA_OVERLAY, file(join(pstack, ORCA_OVERLAY)));
   files.set(AGY_RUNNER, { bytes: readFileSync(join(pstack, AGY_RUNNER)), executable: true });
+  files.set("hooks.json", file(join(pstack, "docs/harness/antigravity/hooks.json")));
+  files.set("hooks/orca-models.sh", { bytes: readFileSync(join(pstack, "docs/harness/antigravity/orca-models-hook.sh")), executable: true });
   files.set("README.md", file(join(pstack, "README.md")));
   files.set("LICENSE", file(join(pstack, "LICENSE")));
   files.set("LICENSE.cursor-team-kit", file(join(teamKit, "LICENSE")));
