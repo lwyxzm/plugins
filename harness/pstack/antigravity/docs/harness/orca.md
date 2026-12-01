@@ -8,7 +8,7 @@ Apply this overlay on top of the host adapter (`antigravity.md`, `claude-code.md
 2. **This Orca overlay** (`./orca.md`), for cross-vendor seats, isolated worktrees, supervised workers, and `/setup-pstack`.
 3. **Host adapter** (`./antigravity.md`, `./claude-code.md`, or `./codex.md`), for everything inside the host process (tool names, built-in subagents, paths, and Antigravity's 1x quota rules).
 
-Resolve the executable with Orca's discovery rules: use `$ORCA_CLI_COMMAND` when set, else `orca-dev` inside an Orca dev checkout (`ORCA_DEV_REPO_ROOT` set), else `orca-ide` on Linux outside an Orca terminal, else `orca`. Below, `ORCA` stands for that resolved executable; quote its path if it contains spaces. Read `ORCA skills get orchestration` once per session before dispatching (and `ORCA skills get orca-cli` for workspace/terminal operations or one-way handoffs). When this overlay disagrees with the live version-matched `orchestration` guide, the live guide wins.
+Resolve the executable with Orca's discovery rules: use `$ORCA_CLI_COMMAND` when set, else `orca-dev` inside an Orca dev checkout (`ORCA_DEV_REPO_ROOT` set), else `orca-ide` on Linux outside an Orca terminal, else `orca`. Below, `ORCA` stands for that resolved executable; quote its path if it contains spaces. Read `ORCA skills get orchestration` once per session before dispatching (and `ORCA skills get orca-cli` for workspace/terminal operations or one-way handoffs). When this overlay disagrees with the live version-matched `orchestration` guide, the live guide wins, except for model choice: a role configured in `orca-models.md` (§4) counts as the user naming that model, so its `--model`/`--effort` are passed even though the guide says to add `--model` only when the user named one.
 
 ## 2. Routing: Built-In Subagents (1x Quota) vs Orca Workers
 
@@ -62,7 +62,7 @@ Read every receipt and follow `next` or printed recovery steps. If a receipt is 
 
 ## 4. Models & `/setup-pstack` in Orca
 
-- **Shared config file:** Inside Orca, Antigravity, Claude Code, and Codex share `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` as the single source of truth for role and panel-seat overrides. Its lines take precedence over standalone host rule files. For any omitted role, use the host adapter default for native delegation and the skill's default for cross-vendor panels. Keep `orca-models.md` separate from standalone rule files.
+- **Shared config file:** Inside Orca, Antigravity, Claude Code, and Codex share `${XDG_CONFIG_HOME:-$HOME/.config}/pstack/orca-models.md` as the single source of truth for role and panel-seat overrides. Its lines take precedence over standalone host rule files and apply to every `worker-start`, whether or not a pstack skill is running. Read it before your first dispatch in a session; Antigravity's plugin also injects it at session start through its `SessionStart` hook. For any omitted role, use the host adapter default for native delegation and the skill's default for cross-vendor panels. Keep `orca-models.md` separate from standalone rule files.
 - **Spec mapping:**
 
 | Role value | Orca `worker-start` flags |

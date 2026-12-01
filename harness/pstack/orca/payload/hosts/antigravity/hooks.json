@@ -1,0 +1,11 @@
+{
+  "pstack-orca-models": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "sh ./hooks/orca-models.sh",
+        "timeout": 10
+      }
+    ]
+  }
+}
