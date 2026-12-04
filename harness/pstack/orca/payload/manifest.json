@@ -1,5 +1,5 @@
 {
-  "version": "0.15.50",
+  "version": "0.15.51",
   "skills": [
     "architect",
     "arena",
@@ -22,6 +22,7 @@
     "maintain-verification-skill",
     "make-bot-ui",
     "no-comments",
+    "no-prose",
     "poteto-help",
     "poteto-mode",
     "principle-attack-the-premise",
@@ -86,6 +87,7 @@
     "maintain-verification-skill",
     "make-bot-ui",
     "no-comments",
+    "no-prose",
     "poteto-help",
     "poteto-mode",
     "principle-attack-the-premise",
@@ -149,6 +151,7 @@
     "maintain-verification-skill",
     "make-bot-ui",
     "no-comments",
+    "no-prose",
     "poteto-help",
     "poteto-mode",
     "principle-attack-the-premise",

@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "pstack-harness",
   "name": "pstack Harness (Antigravity + Orca)",
-  "version": "0.15.50",
+  "version": "0.15.51",
   "description": "Distributes the custom pstack harness (Antigravity 1x-quota native plugin, Claude Code, and Codex with Orca overlay, /deslop, and /sop) with automatic update refresh.",
   "author": {
     "name": "lwyxzm",
