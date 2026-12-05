@@ -872,6 +872,26 @@
       "name": "artlist",
       "source": "third_party/artlist",
       "description": "Generate images, videos, music, and voice-overs with AI, and find licensed music and sound effects in the Artlist catalog."
+    },
+    {
+      "name": "capital-one-shopping",
+      "source": "third_party/capital-one-shopping",
+      "description": "Check Capital One Shopping Rewards rates and coupon codes for online stores, compare rewards across retailers, browse featured deals, and view your rewards balance and shopping trip status (US only)."
+    },
+    {
+      "name": "scalable-capital",
+      "source": "third_party/scalable-capital",
+      "description": "View your Scalable Capital portfolios, holdings, cash, savings, and market data, manage watchlists, alerts, and groups, and preview or place trades and savings plans."
+    },
+    {
+      "name": "orion-sleep",
+      "source": "third_party/orion-sleep",
+      "description": "Control your Orion Sleep System temperature, schedule, and settings. Set yourself away, add a guest, and even read your sleep insights."
+    },
+    {
+      "name": "webex",
+      "source": "third_party/webex",
+      "description": "Search and manage Webex meetings, summaries, transcripts, messages, files, call insights, and Vidcast videos through Cisco's Webex Suite MCP server."
     }
   ]
 }
